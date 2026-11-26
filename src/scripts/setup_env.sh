@@ -21,7 +21,7 @@ python3 -m venv --without-pip "$VENV"
 PY="$VENV/bin/python"
 $PY -m pip install -q numpy==2.4.6 scipy==1.17.1 tensorstore==0.1.86 webknossos==4.3.3 \
     scikit-image==0.26.0 imageio==2.38.2 matplotlib==3.11.2 \
-    pandas pyvista DracoPy trimesh imageio-ffmpeg pytest
+    pandas pyvista DracoPy mmh3 trimesh imageio-ffmpeg pytest
 $PY -m pip uninstall -q -y vtk
 $PY -m pip install -q "vtk-osmesa==9.3.1" --extra-index-url https://wheels.vtk.org
 echo "$HOME/gits/organelles/src" > "$($PY -c 'import site; print(site.getsitepackages()[0])')/organelles_src.pth"

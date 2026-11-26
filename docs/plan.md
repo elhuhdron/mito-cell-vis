@@ -50,8 +50,8 @@ missing sections). Facts below were read from `datasource-properties.json` and `
 | EM | `/data/inputs/Retina_macaque_MEA_REIMAGE-ufine-dev/color` | uint8, all mags |
 | Tissue mask | `/data/inputs/Retina_macaque_MEA_REIMAGE-masks` (layer `masks`) | Own voxel grid (see above). |
 | Oversegmentation | JELLI dataset, layer `mutex_watershed_1_1_1` | **The segmentation to use** (user, 2026-11-26). |
-| Precomputed meshes | `…/mutex_watershed_1_1_1/meshes/meshfile` | Voxelytics `MeshfileArtifact` (zarr3: `bucket_offsets/`, `buckets/`), Draco, mag 4-4-2, 1 LOD, no mapping; also a `neuroglancer/` subfolder. Reader not yet checked. |
-| Skeleton annotations | `outputs/annotations/` (gitignored, supplied by the user) | **Pending:** the user adds NMLs, one or more per cell. |
+| Precomputed meshes | `…/mutex_watershed_1_1_1/meshes/meshfile` | Voxelytics `MeshfileArtifact` (zarr3), Draco, mag 4-4-2, 1 LOD, no mapping. **Reader: `mito_cell_vis.meshfile`** (format notes in its docstring; the bucket hash convention was found empirically, see `tests/test_meshfile.py`). All 697 segments of GC5521 found; ~1 s for all. Meshes are cut at 512-voxel block faces where the segmentation is (see stage 2). |
+| Skeleton annotations | `outputs/annotations/` (gitignored, supplied by the user) | `GC5521.nml` (2026-11-26): 1 tree `GC5521_dsx_nodecorr_CPv2` (group GC5521 / Midgets / ON Midget), 977 nodes, 995 edges, x 25840–34429, y 9282–38068, z 89–2931 (≈ 137 × 461 × 99 µm, dendrites + soma + long axon). 715 nodes have `RAG manual: seg=<id>` comments (segment ids in `mutex_watershed_1_1_1`). |
 | Skeleton–segment table (candidate) | `…/mutex_watershed_1_1_1/6a968a50d1dad71c15786d8d_nodes_with_labels.pkl` | Pickled pandas DataFrame (structure inspected without loading). `skeleton_metrics_6a968a50….json` next to it: annotation `6a968a50…`, 1,057 trees, 1.88 M nodes, split error ratio 0.21, 1,062 label mergers. Relation to the user's annotations unconfirmed. |
 | Mitochondria | Model: `~/gits/organelles/docs/mito_model.md`, **v11 se2, mean of 4 seeds**, geodesic watershed | No whole-volume or whole-IPL prediction exists, and the whole-IPL export (`/data/outputs/2026-11-25-mito-ipl-export-v11`) is not run and not planned: mitos are exported per cell in this repo instead (stage 3). That directory only holds a 10-min pilot fragment (19 of 9,444 sub-tiles), not usable as data. Other existing outputs: the organelles eval boxes and the 4-tile test `/data/outputs/2026-11-25-ipl-export-test/dataset`. Trained and evaluated in the IPL only. |
 | Retinal layers v4 | `/data/outputs/2026-11-24-retina-layers-volume/retina_layers_v4` | Reference for layer membership. Reader `organelles.retina_layers`; docs `~/gits/organelles/docs/retina_layers.md`. Finest mag 16-16-8. Viewing copy with GPFS-linked EM: `…/Retina_macaque_MEA_REIMAGE-ufine-layers`. |
@@ -67,11 +67,11 @@ Status: todo / working / done. Package code in `src/mito_cell_vis/`, entry point
 | # | Stage | Status | Entry point | Notes |
 |---|---|---|---|---|
 | 0 | Environment, package layout, headless rendering | done | `src/scripts/setup_env.sh` | See "Stage 0" below. |
-| 1 | Load skeletons; map tree nodes to `mutex_watershed_1_1_1` segment IDs | todo | – | Look up the segment ID at each node, then join the IDs per tree. Mergers mean a segment can belong to several trees: decide a rule. Keep IDs uint64 throughout. |
-| 2 | Cell geometry: meshes per cell | todo | – | First try the existing meshfile (per segment, mag 4-4-2) and merge per cell. Fallback: marching cubes at a coarse mag. |
+| 1 | Load skeletons; map tree nodes to `mutex_watershed_1_1_1` segment IDs | done (single-tree) | `src/scripts/cell_segments.py` | `mito_cell_vis.skeletons`. Rule in Section 4. GC5521: 142 of 977 nodes on id 0 (boundary voxels, all snapped); comment ids agree with the voxel lookup at 693 of 715 nodes, the 22 others are neighbouring ids; 675 ids from nodes + 22 from comments only = 697 segments. Multi-tree merger rule still open. |
+| 2 | Cell geometry: meshes per cell | done (first pass) | `src/scripts/cell_segments.py` | From the meshfile, per segment, combined per tree (`outputs/<nml>/<tree>_segments.vtp` in µm + `_segment_id_lut.npy`). GC5521: 2.65 M faces. Large segments (soma) are cut at 512-voxel (8.19 µm) block faces in x/y, so soma pieces that are not in the set leave flat square holes. Also, a few box-edged segments under the soma (xz view) may be mergers with non-cell objects: not checked. |
 | 3 | Mitochondria per cell | todo | – | Per-cell export from the user's NMLs, run on this node. See "Stage 3" below. |
 | 4 | Layer context | todo | – | Layer boundary surfaces or a coloured EM slice behind the cells, from v4. |
-| 5 | Rendering: stills, then movies or interactive views | todo | – | PyVista/VTK offscreen (OSMesa). Claude can look at rendered PNGs itself. WebKnossos views need user screenshots. |
+| 5 | Rendering: stills, then movies or interactive views | working | – | PyVista/VTK offscreen (OSMesa). Claude can look at rendered PNGs itself. WebKnossos views need user screenshots. |
 
 ### Stage 0: environment (done 2026-11-26)
 
@@ -114,6 +114,7 @@ fit within 30 min with the 32 MIG slices in parallel. Outside the IPL the model 
 
 ## 4. Decisions
 
+- 2026-11-26 (Claude, provisional): segments of a tree = id at each node ∪ ids from `RAG manual:`/`RAG root: seg=<numeric>` comments. Nodes on id 0 take the nearest non-zero voxel within ±(4, 4, 1) voxels, preferring ids already hit by the tree.
 - 2026-11-26: mitos are exported per cell in this repo (shards around skeleton nodes), not by the whole-IPL export.
 - 2026-11-26: mito model is v11 se2 (4-seed mean) as in `mito_model.md`. The `ign_s*` models are not used (not fully tested).
 - 2026-11-26: viewing copies may link the full EM through absolute GPFS paths (precedent: retina-layers viewing copy). Claude writes inferred `/gpfs` paths into metadata but never accesses them.
@@ -133,6 +134,7 @@ One row per approach. Record the packages and versions used.
 | Date | Method / packages (versions) | Data and ROI | Result, problems | Output (`outputs/…`) |
 |---|---|---|---|---|
 | 2026-11-26 | PyVista 0.49.3 offscreen; vtk 9.7.2 (X11, EGL) vs vtk-osmesa 9.3.1 | Test sphere only | vtk 9.7.2 segfaults (X11 no display; EGL on MIG). vtk-osmesa works on the CPU, 0.5 s for a 1600 × 1200 smooth-shaded sphere. | (smoke test, deleted) |
+| 2026-11-26 | Meshfile meshes (DracoPy 2.2.0, mmh3 5.3.1) → PyVista 0.49.3 / vtk-osmesa 9.3.1, flat shading, orthographic xy/xz/yz + oblique, per-segment random colours or uniform, skeleton overlay | GC5521, 697 segments, 2.65 M faces | Whole run 11 s (renders ~0.5 s each at 2400 × 1800). Clear picture of dendrites, soma and axon. Oversegmentation visible as colour patches; block-cut soma pieces and missing pieces show as flat squares. | `outputs/GC5521/*.png` |
 
 ## 6. Open questions
 
