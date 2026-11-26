@@ -21,7 +21,7 @@ The primary EM input dataset is located at:
 
 The best current oversegmentation of the raw EM data is located at:
 
-`/data/inputs/Retina_macaque_MEA-ufine-1p0um-l2_0.05_ds1-dev-JELLI-20250904_1_mea_baseline__test1_fold4-1480`
+`/data/inputs/Retina_macaque_MEA_REIMAGE-ufine-dev-JELLI-20250904_1_mea_baseline__test1_fold4-1480`
 
 Both datasets are WebKnossos datasets (`datasource-properties.json` + Zarr v3), readable with webknossos-libs or TensorStore.
 
@@ -39,11 +39,14 @@ The tissue is a portion of a macaque retina, imaged as serial sections with a Ze
 
 `Retina_macaque_MEA_REIMAGE-ufine-dev` layers:
 - `color`: uint8 EM, all mags. This is the EM source to use.
-- `masks`: uint8 segmentation, mags 16-16-8 and coarser. Its mag directories are symlinks to `../../Retina_macaque_MEA_REIMAGE-masks/...`, which resolve to `/data/inputs/Retina_macaque_MEA_REIMAGE-masks`. That dataset is bound into the sandbox (mount confirmed on 2026-11-16) and is covered by the same read-only rules as all other inputs. It is a binary tissue mask: label value 1 inside tissue, 0 outside (stated by the user on 2026-11-16).
+- `masks`: uint8 segmentation, mags 16-16-8 and coarser. Its mag directories are symlinks into `/data/inputs/Retina_macaque_MEA_REIMAGE-masks` (see below). It is a binary tissue mask: label value 1 inside tissue, 0 outside (stated by the user on 2026-11-16).
+
+**Tissue mask source:** the tissue mask data lives in `/data/inputs/Retina_macaque_MEA_REIMAGE-masks`, layer `masks` (user, 2026-11-26). That dataset is bound into the sandbox and is covered by the same read-only rules as all other inputs. It is a standalone WebKnossos dataset with its **own voxel size, 256 × 256 × 280 nm**. Its mag `1` therefore equals EM mag 16-16-8, and its mags `1, 2, 4, … 64` (directories `1`, `2`, `4`, …) equal EM mags `16-16-8 … 1024-1024-512` (read from its metadata on 2026-11-26). Read it either through the `-dev` dataset's `masks` layer, which uses EM mag numbering, or directly, converting coordinates to that coarser grid in code. Do not use the `masks` layer of the JELLI dataset: it references `/gpfs/...` paths.
 
 `Retina_macaque_MEA_REIMAGE-ufine-dev-JELLI-20250904_1_mea_baseline__test1_fold4-1480` layers:
-- `mutex_watershed_1_1_1_bg_v2`: sharded oversegmention of the EM data (color)
-- `color`: this is the same EM as the `-dev` dataset's `color` layer, but it references absolute `/gpfs/...` paths that do not resolve in this environment. Always read the EM from `Retina_macaque_MEA_REIMAGE-ufine-dev/color`. The two datasets share the same coordinate space.
+- `mutex_watershed_1_1_1`: uint64 sharded oversegmentation of the EM data, all mags. **This is the segmentation to use (user decision, 2026-11-26).** It has a precomputed meshfile attachment (`mutex_watershed_1_1_1/meshes/meshfile`, Draco, mag 4-4-2).
+- `mutex_watershed_1_1_1_mergecorr_261116` and `mutex_watershed_1_1_1-split-by-6afad4c8fae4b717c234dd2d`: other segmentation variants. Do not use them unless the user asks.
+- `color` and `masks`: these reference absolute `/gpfs/...` paths that do not resolve in this environment. Always read the EM from `Retina_macaque_MEA_REIMAGE-ufine-dev/color` and the tissue mask as described above. The datasets share the same coordinate space.
 
 Re-check these facts against the metadata if anything appears inconsistent.
 
@@ -77,7 +80,7 @@ This prohibition includes, but is not limited to:
 
 This restriction applies to all input datasets, including:
 - `/data/inputs/Retina_macaque_MEA_REIMAGE-ufine-dev`
-- `/data/inputs/Retina_macaque_MEA-ufine-1p0um-l2_0.05_ds1-dev-JELLI-20250904_1_mea_baseline__test1_fold4-1480`
+- `/data/inputs/Retina_macaque_MEA_REIMAGE-ufine-dev-JELLI-20250904_1_mea_baseline__test1_fold4-1480`
 - `/data/inputs/Retina_macaque_MEA_REIMAGE-masks`
 
 All operations involving these datasets must be read-only.
