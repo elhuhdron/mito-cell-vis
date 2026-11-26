@@ -68,7 +68,7 @@ Status: todo / working / done. Package code in `src/mito_cell_vis/`, entry point
 |---|---|---|---|---|
 | 0 | Environment, package layout, headless rendering | done | `src/scripts/setup_env.sh` | See "Stage 0" below. |
 | 1 | Load skeletons; map tree nodes to `mutex_watershed_1_1_1` segment IDs | done (single-tree) | `src/scripts/cell_segments.py` | `mito_cell_vis.skeletons`. Rule in Section 4. GC5521: 142 of 977 nodes on id 0 (boundary voxels, all snapped); comment ids agree with the voxel lookup at 693 of 715 nodes, the 22 others are neighbouring ids; 675 ids from nodes + 22 from comments only = 697 segments. Multi-tree merger rule still open. |
-| 2 | Cell geometry: meshes per cell | done (first pass) | `src/scripts/cell_segments.py` | From the meshfile, per segment, combined per tree (`outputs/<nml>/<tree>_segments.vtp` in µm + `_segment_id_lut.npy`). GC5521: 2.65 M faces. Large segments (soma) are cut at 512-voxel (8.19 µm) block faces in x/y, so soma pieces that are not in the set leave flat square holes. Also, a few box-edged segments under the soma (xz view) may be mergers with non-cell objects: not checked. |
+| 2 | Cell geometry: meshes per cell | working | `src/scripts/cell_segments.py`, `src/scripts/cell_cleanup.py` | From the meshfile, per segment, combined per tree (`outputs/<nml>/<tree>_segments*.vtp` in µm + `_segment_id_lut*.npy`). The segmentation is blockwise (512³ mag-1 voxels): large objects are cut at block faces. `cell_cleanup.py`: block-face check (`qc.py`), `--exclude` ids, soma fill (`fill.py`). See "Stage 2" below. |
 | 3 | Mitochondria per cell | todo | – | Per-cell export from the user's NMLs, run on this node. See "Stage 3" below. |
 | 4 | Layer context | todo | – | Layer boundary surfaces or a coloured EM slice behind the cells, from v4. |
 | 5 | Rendering: stills, then movies or interactive views | working | – | PyVista/VTK offscreen (OSMesa). Claude can look at rendered PNGs itself. WebKnossos views need user screenshots. |
@@ -88,6 +88,20 @@ Status: todo / working / done. Package code in `src/mito_cell_vis/`, entry point
   GPU or not. pyvista declares a dependency on `vtk`, so `pip check` warns and a later `pip install` may pull
   `vtk` back in: uninstall it again if so. If CPU rendering becomes too slow for large scenes, retry EGL on a
   non-MIG GPU node.
+
+### Stage 2: cleanup of GC5521 (2026-11-26)
+
+- **Flat squares at the soma were not missing soma pieces** but pieces of neighbouring objects, cut at block faces.
+  Found by the exposed block-face area (block-face area against non-zero segments not in the set;
+  `outputs/GC5521/block_faces.csv`, with a mag-1 position inside each segment). Four stand out, all
+  comment-only ids (the node's voxel has a different, neighbouring id): 31245769801 (88 µm²), 29523465207 (82),
+  35455036978 (24), 33728769449 (20). Next: 31243868246 (9, main soma piece, looks right), 35514397619 (8).
+  **Pending the user's check in WebKnossos**; until then renders exist with (`_filled_excl4`) and without
+  (`_filled`) the four excluded.
+- **Soma fill** (mag 4-4-2, box ±16 µm around the largest segment; closing 0.5 µm, opening 2.5 µm): soma
+  1,547 µm³; 3,151 interior non-cell segments (≥ 70 % inside the soma; organelle-like fragments, 71 µm³) added
+  (`soma_fill_segments_<tag>.csv`); leftover interior voxels (mostly id 0, 20 µm³, inset 0.3 µm from the soma
+  surface) meshed by marching cubes as label 0 ("fill"). ~2 min per run, mostly distance transforms.
 
 ### Stage 3: per-cell mito export (plan)
 
@@ -114,7 +128,8 @@ fit within 30 min with the 32 MIG slices in parallel. Outside the IPL the model 
 
 ## 4. Decisions
 
-- 2026-11-26 (Claude, provisional): segments of a tree = id at each node ∪ ids from `RAG manual:`/`RAG root: seg=<numeric>` comments. Nodes on id 0 take the nearest non-zero voxel within ±(4, 4, 1) voxels, preferring ids already hit by the tree.
+- 2026-11-26 (user): soma holes are filled by adding interior segments; a 3D voxel fill is also acceptable.
+- 2026-11-26 (confirmed by the user): segments of a tree = id at each node ∪ ids from `RAG manual:`/`RAG root: seg=<numeric>` comments. Nodes on id 0 take the nearest non-zero voxel within ±(4, 4, 1) voxels, preferring ids already hit by the tree.
 - 2026-11-26: mitos are exported per cell in this repo (shards around skeleton nodes), not by the whole-IPL export.
 - 2026-11-26: mito model is v11 se2 (4-seed mean) as in `mito_model.md`. The `ign_s*` models are not used (not fully tested).
 - 2026-11-26: viewing copies may link the full EM through absolute GPFS paths (precedent: retina-layers viewing copy). Claude writes inferred `/gpfs` paths into metadata but never accesses them.
@@ -135,6 +150,7 @@ One row per approach. Record the packages and versions used.
 |---|---|---|---|---|
 | 2026-11-26 | PyVista 0.49.3 offscreen; vtk 9.7.2 (X11, EGL) vs vtk-osmesa 9.3.1 | Test sphere only | vtk 9.7.2 segfaults (X11 no display; EGL on MIG). vtk-osmesa works on the CPU, 0.5 s for a 1600 × 1200 smooth-shaded sphere. | (smoke test, deleted) |
 | 2026-11-26 | Meshfile meshes (DracoPy 2.2.0, mmh3 5.3.1) → PyVista 0.49.3 / vtk-osmesa 9.3.1, flat shading, orthographic xy/xz/yz + oblique, per-segment random colours or uniform, skeleton overlay | GC5521, 697 segments, 2.65 M faces | Whole run 11 s (renders ~0.5 s each at 2400 × 1800). Clear picture of dendrites, soma and axon. Oversegmentation visible as colour patches; block-cut soma pieces and missing pieces show as flat squares. | `outputs/GC5521/*.png` |
+| 2026-11-26 | As above + soma fill (scipy 1.17.1 EDT morphology, scikit-image 0.26.0 marching cubes) and soma close-ups (`clip_box`) | GC5521 soma, before / filled / filled without the 4 suspected mergers | Excluding the suspects removes the box-shaped pieces; the fill shows through the surface unless kept 0.3 µm inside. Close-ups 5 µm scale bar. | `outputs/GC5521/*_filled*.png`, `*_soma_*.png` |
 
 ## 6. Open questions
 
