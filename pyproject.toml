@@ -1,0 +1,19 @@
+[project]
+name = "mito-cell-vis"
+version = "0.1.0"
+description = "Visualising retinal cells, mitochondria and layers in the macaque retina mSEM volume"
+requires-python = ">=3.11"
+# organelles (~/gits/organelles/src) is put on the path by a .pth file in the venv,
+# not installed, so that nothing is written into that repository (see docs/plan.md, stage 0).
+dependencies = ["numpy", "scipy", "tensorstore", "webknossos"]
+
+[build-system]
+requires = ["setuptools>=64"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["mito_cell_vis*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
