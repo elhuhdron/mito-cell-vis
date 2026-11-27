@@ -25,7 +25,10 @@ has() { [[ " $STEPS " == *" $1 "* ]]; }
 echo "== $CELL: $STEPS"
 
 if has segments; then  # node ids (+ snapping of id-0 nodes) -> segments, meshes, first renders
-  $PY src/scripts/cell_segments.py "$NML" --out "$OUT" 2>&1 | quiet
+  # outputs/<cell>/exclude_segments.txt: segment ids removed after the user's check (one per line, # comments)
+  EXCL=""
+  [[ -f $OUT/exclude_segments.txt ]] && EXCL=$(sed 's/#.*//' "$OUT/exclude_segments.txt" | tr -s ' \n' ' ')
+  $PY src/scripts/cell_segments.py "$NML" --out "$OUT" ${EXCL:+--exclude $EXCL} 2>&1 | quiet
 fi
 if has cleanup; then   # block-face check, soma fill, soma mask, renders (tag nodeonly)
   $PY src/scripts/cell_cleanup.py "$OUT" --tag nodeonly 2>&1 | quiet

@@ -11,7 +11,7 @@ For every tree in an NML:
   4. renders: per-segment colours and uniform colour, orthographic xy / xz / yz and an oblique view.
 
 Outputs (all under outputs/<nml stem>/, never into the annotations directory):
-  nodes.csv, segments.csv, comment_only_segments.csv, <tree>_segments.vtp (µm, cell data `label` + `segment_id_lut.npy`), PNGs.
+  nodes.csv, segments.csv (without --exclude ids), excluded_segments.csv, comment_only_segments.csv, <tree>_segments.vtp (µm, cell data `label` + `segment_id_lut.npy`), PNGs.
 
 Usage: python src/scripts/cell_segments.py outputs/annotations/GC5521.nml [--out outputs/GC5521] [--add-comment-ids]
 """
@@ -39,6 +39,8 @@ def main():
     ap.add_argument("nml", type=Path)
     ap.add_argument("--out", type=Path, default=None)
     ap.add_argument("--threads", type=int, default=32)
+    ap.add_argument("--exclude", type=int, nargs="*", default=[],
+                    help="segment ids removed from the cell (checked mergers); see <out>/exclude_segments.txt")
     ap.add_argument("--add-comment-ids", action="store_true",
                     help="also add the segment ids named in node comments (old rule, not recommended)")
     args = ap.parse_args()
@@ -51,7 +53,8 @@ def main():
     seg_layer = open_layer(paths.SEG_DATASET, paths.SEG_LAYER)
     mf = MeshFile(paths.SEG_DATASET / paths.SEG_LAYER / "meshes" / "meshfile")
 
-    node_rows, seg_rows, comment_only_rows = [], [], []
+    node_rows, seg_rows, comment_only_rows, excluded_rows = [], [], [], []
+    excl = set(int(i) for i in args.exclude)
     for tree in load_trees(args.nml):
         t0 = time.time()
         raw = segment_ids_at(seg_layer, tree.xyz)
@@ -69,6 +72,13 @@ def main():
         node_ids = set(int(v) for v in seg[seg > 0])
         comment_ids = set(int(v) for v in cm.values())
         all_ids = sorted(node_ids | comment_ids) if args.add_comment_ids else sorted(node_ids)
+        for sid in sorted(excl & set(all_ids)):  # removed after checking (mergers in the segmentation)
+            excluded_rows.append(dict(tree=tree.name, segment_id=np.uint64(sid),
+                                      n_nodes=int((seg == np.uint64(sid)).sum())))
+        missing_excl = excl - set(all_ids)
+        if missing_excl:
+            raise ValueError(f"--exclude ids not in the cell: {sorted(missing_excl)}")
+        all_ids = [i for i in all_ids if i not in excl]
         for n, s in cm.items():
             if int(s) not in node_ids:
                 i = int(np.flatnonzero(tree.node_ids == n)[0])
@@ -118,6 +128,8 @@ def main():
 
     pd.DataFrame(node_rows).to_csv(paths.check_output_path(out / "nodes.csv"), index=False)
     pd.DataFrame(seg_rows).to_csv(paths.check_output_path(out / "segments.csv"), index=False)
+    pd.DataFrame(excluded_rows, columns=["tree", "segment_id", "n_nodes"]).to_csv(
+        paths.check_output_path(out / "excluded_segments.csv"), index=False)
     pd.DataFrame(comment_only_rows, columns=["tree", "comment_segment_id", "node_id", "x", "y", "z", "node_segment_id",
                                              "used"]).to_csv(paths.check_output_path(out / "comment_only_segments.csv"),
                                                              index=False)

@@ -182,7 +182,7 @@ Accepted by the user after GC5521 ("everything looks great"). Run every new cell
 
 | Step | What | Settings |
 |---|---|---|
-| `segments` | `cell_segments.py`: segment id at each node; id-0 nodes snapped to the nearest non-zero voxel within ±(4, 4, 1); comment ids reported only | node-only rule (Section 4) |
+| `segments` | `cell_segments.py`: segment id at each node; id-0 nodes snapped to the nearest non-zero voxel within ±(4, 4, 1); comment ids reported only; ids in `outputs/<cell>/exclude_segments.txt` removed | node-only rule (Section 4); exclusions only after the user's check |
 | `cleanup` | `cell_cleanup.py --tag nodeonly`: block-face check (report > 5 µm² for the user), soma fill, soma mask, renders | closing 0.5 µm, opening 2.5 µm, interior ≥ 70 %, box ±16 µm |
 | `boxes` | `mito_boxes.py --layers IPL` | region = cell ⊕ 1 µm ∩ IPL ⊕ 2 µm (v4, 16-16-8 grid); one box per 1024³ shard |
 | `infer` | organelles `predict_boxes.py` (v11 se2 s1–s4, all 32 MIG slices, largest boxes first) + `mito_instances.py --watch --workers 24` | mean of 4, masked to region, `lt_ws_geo` (floor 0.54, peak 0.6, min_distance 3,3,1, spacing 128, geo_dist 2048, geo_factor 1.2), piece_min_size 10; aborts if projected inference > 25 min |
@@ -204,7 +204,16 @@ IPL region 24,377 µm³, cell 77 % in the IPL; **230 boxes, 26.3 G voxels** (box
 inference 23.6 min in one batch, so `process_cell.sh` split it into 2 batches (12.0 / 11.9 min projected; 880 /
 899 s actual incl. watershed), 920 jobs, none failed. Stats 68 s, merge 3 s, write 81 s.
 Result: 48,998 pieces → 46,408 objects; 38,970 kept, 445 soma objects omitted (9.2 µm³); **1,315 mitos in
-AC10061 (60.5 µm³, median 0.040 µm³)**. Pages `outputs/AC10061/AC10061_{surface,cell_mitos}.html`.
+AC10061 (60.5 µm³, median 0.040 µm³)** (v1).
+**Exclusions (user, 2026-11-27):** the user confirmed in the 3D view that both block-shaped segments are wrong.
+No neighbouring supervoxel touched the cell segments on both sides (25965641721) or at the branch point
+(23745145913), so they were removed as mergers in the segmentation, not shifted:
+`outputs/AC10061/exclude_segments.txt` → `cell_segments.py --exclude` (excluded_segments.csv). Leaves a ~2 µm gap
+in one dendrite and loses one branch tip. Inference was not rerun: the boxes and predictions of v1 cover a
+superset of the new region (the `mito` layer therefore still covers the old region around the removed blob).
+**Current: 1,040 segments with meshes (1,041 ids), 1,297 mitos in AC10061 (60.3 µm³).** v1 outputs:
+`outputs/AC10061/v1_before_exclusion/`, `AC10061_mito_v1(_view)`, `objects_v1.csv`, `work/{stats,merge}_v1`.
+Pages `outputs/AC10061/AC10061_{surface,cell_mitos}.html`.
 
 ## 4. Decisions
 
@@ -221,6 +230,7 @@ AC10061 (60.5 µm³, median 0.040 µm³)**. Pages `outputs/AC10061/AC10061_{surf
 - 2026-11-26: the tissue mask comes from `/data/inputs/Retina_macaque_MEA_REIMAGE-masks`.
 - 2026-11-26: skeleton annotations go in `outputs/annotations/`, not tracked in git.
 - 2026-11-26: no experiment notes per run. Visualisation trials are recorded in Section 5.
+- 2026-11-27 (user): segments confirmed wrong by the user are shifted to a neighbouring supervoxel if one plausibly continues the neurite, otherwise removed (mergers in the segmentation); per cell in `outputs/<cell>/exclude_segments.txt`.
 - 2026-11-25 (inherited from organelles): retinal layers v4 is the reference for layer membership.
 
 ## 5. Visualisation options tried
