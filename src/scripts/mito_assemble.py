@@ -1,7 +1,7 @@
 """Per-cell mito export, step 4: per-box statistics -> merge across box faces -> rules -> WebKnossos dataset.
 
-Works on the directory layout of the per-cell run (<work> = /data/outputs/<date>-mcv-mito-<cell>/work):
-  <work>/boxes_IPL.json, region_IPL.npz   (copies from outputs/<cell>/mito/, mito_boxes.py)
+Works on the directory layout of the per-cell run (<work> = /data/outputs/<date>-mcv-mito-<cell>[-all-layers]/work):
+  <work>/boxes_<tag>.json, region_<tag>.npz   (copies from outputs/<cell>/mito*/, mito_boxes.py; --tag IPL or all)
   <work>/inst/<box>_labels.npy             (mito_instances.py; uint32, x y z, ids 1..n per box)
 
 Subcommands (project venv):
@@ -9,12 +9,13 @@ Subcommands (project venv):
           Reads the box of mutex_watershed_1_1_1 at mag 1 (read-only) for the overlap with the cell.
   merge   union of objects across touching box faces (contact >= --face-frac of the smaller cross-section), then
             keep:     merged size >= --min-size voxels, >= --layer-frac of voxels in the IPL (mitos only;
-                      the cell itself is not restricted), and < --soma-frac in the soma mask (soma mitos omitted)
+                      the cell itself is not restricted; 0 = no layer rule), and < --soma-frac in the soma mask
+                      (soma mitos omitted)
             in_cell:  cell_frac (object voxels on the cell's segments) >= --cell-frac, or
                       shell_frac (shell voxels on the cell / shell voxels on any segment) >= --shell-frac
           -> <work>/merge/maps.npz (per box: local id -> final id, and -> final id if in the cell),
              <out>/objects.csv, <work>/merge/merge.json
-  write   WebKnossos dataset <out>/<cell>_mito (zarr3, uint32): layers `mito` (all kept objects) and
+  write   WebKnossos dataset <out>/<cell>_mito (or --dataset; zarr3, uint32): layers `mito` (all kept objects) and
           `mito_<cell>` (only the cell's), mags 1 .. 16-16-8 by striding, one writer per 1024^3 shard; plus a viewing
           copy <out>/<cell>_mito_view whose datasource links the EM `color` layer via absolute GPFS paths.
 
@@ -72,7 +73,7 @@ def _grid_mask(npz, key, offset, size):
 
 
 def _stats_one(args):
-    work, name, offset, size, cell_ids, soma_path = args
+    work, tag, name, offset, size, cell_ids, soma_path = args
     from organelles.roi import Roi
     from organelles.wk_read import open_layer
 
@@ -82,7 +83,7 @@ def _stats_one(args):
         return name, 0.0
     lab = np.load(work / "inst" / f"{name}_labels.npy")
     seg = open_layer(paths.SEG_DATASET, paths.SEG_LAYER).read(Roi(tuple(offset), tuple(size)))
-    npz = np.load(work / "region_IPL.npz")
+    npz = np.load(work / f"region_{tag}.npz")
     ipl = _grid_mask(npz, "layer", offset, size)
     unc = _grid_mask(npz, "uncertain", offset, size)
     soma = _soma_mask(soma_path, offset, size) if soma_path else None
@@ -95,7 +96,7 @@ def _stats_one(args):
 
 def cmd_stats(a):
     work = a.work
-    boxes = json.loads((work / "boxes_IPL.json").read_text())
+    boxes = json.loads((work / f"boxes_{a.tag}.json").read_text())
     segs = pd.read_csv(a.cell_dir / "segments.csv", dtype={"segment_id": np.uint64}).segment_id.values
     fill = pd.read_csv(a.cell_dir / f"soma_fill_segments_{a.fill_tag}.csv", dtype={"segment_id": np.uint64})
     cell_ids = np.unique(np.concatenate([segs, fill.segment_id.values]).astype(np.uint64))
@@ -110,14 +111,14 @@ def cmd_stats(a):
         soma_path = a.cell_dir / f"soma_mask_{a.fill_tag}.npz"
         if not soma_path.exists():
             raise SystemExit(f"missing {soma_path}: rerun cell_cleanup.py --tag {a.fill_tag}")
-        for name, dt in ex.map(_stats_one, [(work, n, *boxes[n], cell_ids, soma_path) for n in todo]):
+        for name, dt in ex.map(_stats_one, [(work, a.tag, n, *boxes[n], cell_ids, soma_path) for n in todo]):
             print(f"{name}: {dt:.0f} s", flush=True)
     print(f"stats for {len(todo)} boxes, {len(cell_ids)} cell ids ({time.time() - t0:.0f} s)")
 
 
 def cmd_merge(a):
     work, out = a.work, paths.check_output_path(a.out)
-    boxes = json.loads((work / "boxes_IPL.json").read_text())
+    boxes = json.loads((work / f"boxes_{a.tag}.json").read_text())
     names = sorted(boxes)
     t0 = time.time()
     data, base, n = {}, {}, 0
@@ -179,7 +180,8 @@ def cmd_merge(a):
            "dropped_layer": int(((m["count"] >= a.min_size) & (ipl_frac < a.layer_frac)).sum()),
            "dropped_soma": int(in_soma.sum()), "dropped_soma_volume_um3": round(float(m["count"][in_soma].sum()) * vox_um3, 2),
            "multi_piece_kept": int((pieces[keep] > 1).sum()),
-           "rules": {"min_size": a.min_size, "layer_frac": a.layer_frac, "layers": ["IPL"], "face_frac": a.face_frac,
+           "rules": {"min_size": a.min_size, "layer_frac": a.layer_frac, "layers": ["IPL"], "region": a.tag,
+                     "face_frac": a.face_frac,
                      "cell_frac": a.cell_frac, "shell_frac": a.shell_frac, "shell_voxels": [3, 3, 1],
                      "soma_frac": a.soma_frac},
            "cell_mito_volume_um3": round(float(df.volume_um3[df.in_cell].sum()), 2),
@@ -209,13 +211,13 @@ def cmd_write(a):
     import webknossos as wk
 
     work, out = a.work, paths.check_output_path(a.out)
-    boxes = json.loads((work / "boxes_IPL.json").read_text())
+    boxes = json.loads((work / f"boxes_{a.tag}.json").read_text())
     objs = pd.read_csv(out / "objects.csv")
     from organelles.wk_read import open_layer
 
     ref = open_layer(paths.SEG_DATASET, paths.SEG_LAYER)
     bbox = wk.BoundingBox(tuple(ref.bbox_offset), tuple(ref.bbox_size))
-    dname = f"{a.cell}_mito"
+    dname = a.dataset or f"{a.cell}_mito"
     dpath = paths.check_output_path(out / dname, must_not_exist=True)
     ds = wk.Dataset(dpath, voxel_size=tuple(paths.VOXEL_SIZE_XYZ_NM))
     layers = [("mito", None), (f"mito_{a.cell}", None)]
@@ -268,7 +270,10 @@ def main():
     p.add_argument("--work", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)
     p.add_argument("--cell", required=True)
+    p.add_argument("--dataset", default=None, help="dataset name (default <cell>_mito)")
     p.add_argument("--workers", type=int, default=32)
+    for p in sp.choices.values():
+        p.add_argument("--tag", default="IPL", help="box / region file tag in <work> (IPL, or all)")
     a = ap.parse_args()
     a.work = paths.check_output_path(a.work)
     {"stats": cmd_stats, "merge": cmd_merge, "write": cmd_write}[a.cmd](a)

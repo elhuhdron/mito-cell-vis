@@ -2,7 +2,8 @@
 
 Region to infer, on a coarse grid (mag 16-16-8, the finest mag of the retinal layers v4):
 
-    region = dilate(cell, cell_margin_um) & dilate(layers, layer_margin_um)
+    region = dilate(cell, cell_margin_um) & dilate(layers, layer_margin_um)   (restrict_to_layers=True)
+    region = dilate(cell, cell_margin_um)                                     (restrict_to_layers=False)
 
 - ``cell``: voxels of the cell's segments (read at mag 4-4-2 shard by shard, reduced to the grid with "any"),
   holes filled. Only the given shards are read (those the cell's meshes touch), and of those only shards
@@ -10,6 +11,8 @@ Region to infer, on a coarse grid (mag 16-16-8, the finest mag of the retinal la
   context of the watershed.
 - ``layers``: the requested layers of retinal layers v4 (e.g. IPL). The margin keeps objects that straddle a
   layer boundary whole, so that an object-level overlap rule can be applied afterwards (docs/plan.md).
+  Without the restriction the layers are still computed (for the per-object layer fractions) and every shard of
+  the cell is read.
 
 Boxes: the bounding box of the region inside each 1024^3 mag-1 shard (one inference box per shard), aligned
 to the grid. Coordinates are mag-1 voxels (x, y, z) throughout; masks are (x, y, z) arrays.
@@ -73,6 +76,7 @@ def cell_region(
     layer_margin_um: float = 2.0,
     shards=None,
     threads: int = 32,
+    restrict_to_layers: bool = True,
 ) -> Region:
     """Region for a cell whose voxels lie within the mag-1 box [lo_vox, hi_vox) (e.g. its mesh bounds).
 
@@ -106,7 +110,7 @@ def cell_region(
         if np.any(b <= a):
             continue
         ga, gb = (a - lo) // GRID_MAG, (b - lo) // GRID_MAG
-        if near[ga[0]:gb[0], ga[1]:gb[1], ga[2]:gb[2]].any():
+        if not restrict_to_layers or near[ga[0]:gb[0], ga[1]:gb[1], ga[2]:gb[2]].any():
             jobs.append((a, b))
     f = GRID_MAG // np.array(seg442.mag)  # 4-4-2 voxels per grid cell: (4, 4, 4)
 
@@ -122,7 +126,9 @@ def cell_region(
             cell[ga[0]:ga[0] + g.shape[0], ga[1]:ga[1] + g.shape[1], ga[2]:ga[2] + g.shape[2]] = g
     cell = ndi.binary_fill_holes(cell)
     self_n_read = len(jobs)
-    region = _dilate(cell, cell_margin_um) & _dilate(layer, layer_margin_um)
+    region = _dilate(cell, cell_margin_um)
+    if restrict_to_layers:
+        region &= _dilate(layer, layer_margin_um)
     return Region(lo, cell, layer, uncertain, region, self_n_read)
 
 

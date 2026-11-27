@@ -1,15 +1,19 @@
 """Per-cell mito export, step 1: inference boxes around a cell, restricted to retinal layers.
 
 Reads <cell dir>/segments.csv (cell_segments.py) for the segment ids and the mesh bounds, builds the region
-(mito_cell_vis.mito_boxes) and writes to <cell dir>/mito/:
+(mito_cell_vis.mito_boxes) and writes to <cell dir>/mito/ (or --mito-dir):
   region_<layers>.npz   offset (mag-1 x y z), grid mag, masks cell / layer / uncertain / region (x y z, grid)
   boxes_<layers>.json   {name: [offset, size]} mag-1 x y z, one box per 1024^3 shard
   boxes_<layers>.zip    WebKnossos annotation with the boxes as named user bounding boxes (for organelles'
                         src/cnedl_runs/predict_boxes.py --annotation)
   boxes_<layers>.png    xy / xz projections of the cell, region and boxes
 
+With --no-layer-restrict the region is the dilated cell in all layers (file tag `all`); the layers are still
+stored in the npz for the per-object layer fractions.
+
 Usage:
   python src/scripts/mito_boxes.py outputs/GC5521 --layers IPL [--exclude <ids>]
+  python src/scripts/mito_boxes.py outputs/GC5521 --no-layer-restrict --mito-dir outputs/GC5521/mito_all_layers
 """
 
 from __future__ import annotations
@@ -43,11 +47,15 @@ def main():
     ap.add_argument("--exclude", type=int, nargs="*", default=[])
     ap.add_argument("--cell-margin-um", type=float, default=1.0)
     ap.add_argument("--layer-margin-um", type=float, default=2.0)
+    ap.add_argument("--no-layer-restrict", action="store_true",
+                    help="region = dilated cell in all layers (tag `all`); --layers only for reporting")
+    ap.add_argument("--mito-dir", type=Path, default=None, help="default <dir>/mito")
     args = ap.parse_args()
 
-    out = paths.check_output_path(args.dir / "mito")
+    out = paths.check_output_path(args.mito_dir or args.dir / "mito")
     out.mkdir(exist_ok=True)
-    tag = "-".join(args.layers)
+    restrict = not args.no_layer_restrict
+    tag = "-".join(args.layers) if restrict else "all"
     segs = pd.read_csv(args.dir / "segments.csv", dtype={"segment_id": np.uint64})
     ids = segs.segment_id.values.astype(np.uint64)
     ids = ids[~np.isin(ids, np.array(args.exclude, dtype=np.uint64))]
@@ -62,18 +70,20 @@ def main():
 
     seg442 = open_layer(paths.SEG_DATASET, paths.SEG_LAYER, (4, 4, 2))
     reg = cell_region(seg442, ids, lo, hi, layers=args.layers,
-                      cell_margin_um=args.cell_margin_um, layer_margin_um=args.layer_margin_um, shards=shards)
+                      cell_margin_um=args.cell_margin_um, layer_margin_um=args.layer_margin_um, shards=shards,
+                      restrict_to_layers=restrict)
     boxes = shard_boxes(reg)
     g_um3 = float(np.prod(GRID_MAG * np.array([16, 16, 35.0]))) / 1e9
     vox = sum(int(np.prod(b.size)) for b in boxes)
-    print(f"cell {reg.cell.sum() * g_um3:.0f} µm³ (grid {tuple(GRID_MAG)}), cell in {tag}: "
+    print(f"cell {reg.cell.sum() * g_um3:.0f} µm³ (grid {tuple(GRID_MAG)}), cell in {'-'.join(args.layers)}: "
           f"{(reg.cell & reg.layer).sum() / max(reg.cell.sum(), 1):.0%}; region {reg.region.sum() * g_um3:.0f} µm³; "
           f"{len(boxes)} boxes, {vox / 1e9:.2f} G mag-1 voxels; {reg.n_shards_read} of {len(shards)} shards read "
           f"({time.time() - t0:.0f} s)")
 
     np.savez_compressed(paths.check_output_path(out / f"region_{tag}.npz"), offset=reg.offset, grid_mag=GRID_MAG,
                         cell=reg.cell, layer=reg.layer, uncertain=reg.uncertain, region=reg.region,
-                        layers=np.array(args.layers), exclude=np.array(args.exclude, dtype=np.uint64))
+                        layers=np.array(args.layers), exclude=np.array(args.exclude, dtype=np.uint64),
+                        restrict_to_layers=restrict)
     named = {f"b_{b.offset[0]}_{b.offset[1]}_{b.offset[2]}": [list(b.offset), list(b.size)] for b in boxes}
     (paths.check_output_path(out / f"boxes_{tag}.json")).write_text(json.dumps(named, indent=1))
 

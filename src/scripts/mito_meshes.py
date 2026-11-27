@@ -61,13 +61,15 @@ def main():
     ap.add_argument("--out-dir", type=Path, required=True, help="per-cell mito output dir (objects.csv, dataset)")
     ap.add_argument("--cell", required=True)
     ap.add_argument("--tag", default="nodeonly", help="cell mesh tag from cell_cleanup.py")
+    ap.add_argument("--dataset", default=None, help="mito dataset name in --out-dir (default <cell>_mito)")
+    ap.add_argument("--mito-dir", type=Path, default=None, help="where meshes and renders go (default <dir>/mito)")
     ap.add_argument("--threads", type=int, default=64)
     a = ap.parse_args()
 
-    out = paths.check_output_path(a.dir / "mito")
+    out = paths.check_output_path(a.mito_dir or a.dir / "mito")
     objs = pd.read_csv(a.out_dir / "objects.csv")
     objs = objs[objs.in_cell]
-    layer = open_layer(a.out_dir / f"{a.cell}_mito", f"mito_{a.cell}")
+    layer = open_layer(a.out_dir / (a.dataset or f"{a.cell}_mito"), f"mito_{a.cell}")
     t0 = time.time()
     with ThreadPoolExecutor(a.threads) as ex:
         meshes = [m for m in ex.map(lambda r: mito_mesh(layer, r), objs.itertuples()) if m is not None]

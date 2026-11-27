@@ -61,6 +61,7 @@ def main():
     ap.add_argument("--mitos", type=Path, default=None, help="mitos_<cell>.vtp (lut next to it)")
     ap.add_argument("--objects", type=Path, default=None, help="objects.csv of the mito run (volumes)")
     ap.add_argument("--mito-reduction", type=float, default=0.5)
+    ap.add_argument("--mito-label", default="IPL", help="shown after the mito count, e.g. IPL, all layers")
     args = ap.parse_args()
 
     segs = pd.read_csv(args.dir / "segments.csv", dtype={"segment_id": np.uint64})
@@ -149,7 +150,7 @@ def main():
             .replace("__TITLE__", f"{cell} Mitochondria" if mito is not None else f"{cell} Cell Surface")
             .replace("__HEADING__", cell)
             .replace("__SUBTITLE__", f"{tree_name} · {len(meshes)} segments of {paths.SEG_LAYER}"
-                                     + (f" · {len(mito[3])} mitochondria (IPL)" if mito is not None else "")
+                                     + (f" · {len(mito[3])} mitochondria ({args.mito_label})" if mito is not None else "")
                                      + f" · {ext[0]:.0f} × {ext[1]:.0f} × {ext[2]:.0f} µm")
             .replace("__FOOTER__", f"Meshfile surfaces (mag 4-4-2), decimated to {vol_faces:,} triangles. "
                                    f"Voxel 16 × 16 × 35 nm. Built {time.strftime('%Y-%m-%d')}.")
