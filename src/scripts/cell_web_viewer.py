@@ -146,7 +146,7 @@ def main():
     ext = hi - lo
     cell = args.dir.name
     html = (TEMPLATE.read_text()
-            .replace("__TITLE__", f"{cell} Cell Surface")
+            .replace("__TITLE__", f"{cell} Mitochondria" if mito is not None else f"{cell} Cell Surface")
             .replace("__HEADING__", cell)
             .replace("__SUBTITLE__", f"{tree_name} · {len(meshes)} segments of {paths.SEG_LAYER}"
                                      + (f" · {len(mito[3])} mitochondria (IPL)" if mito is not None else "")
