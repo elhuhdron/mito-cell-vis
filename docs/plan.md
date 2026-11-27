@@ -272,8 +272,8 @@ the original ones; untested whether WebKnossos accepts the absolute attachment p
 face without a neighbouring box (both cells), read-back equal to the source segmentation on a test slice
 (`outputs/GC5521/mito_all_layers/cell_mito_dataset_check.png`), cell-mito volume equal to the export.
 GC5521: 3,826 ids, cell 2,681 µm³, 62 s; 0.65 µm³ of the cell's mitos lie outside the cell mask (edges on neighbouring
-supervoxels). AC10061: 1,441 ids, cell 1,353 µm³, 126 s. Not yet seen in WebKnossos (tint, ad-hoc meshing speed,
-meshfile link): needs the user's screenshots.
+supervoxels). AC10061: 1,441 ids, cell 1,353 µm³, 126 s. User check (2026-11-27): ad-hoc mesh of `cell_<cell>_whole`
+takes "a few minutes max, all good".
 
 ## 4. Decisions
 
@@ -307,7 +307,7 @@ One row per approach. Record the packages and versions used.
 | 2026-11-27 | As above, node-only segment set (675 segments) + soma fill | GC5521 | No box-shaped neighbour pieces left; dendrites and axon continuous at full-cell scale. | `outputs/GC5521/*_nodeonly.png` |
 | 2026-11-27 | Interactive HTML page: three.js 0.160.0 (jsDelivr, ES modules), orthographic camera + TrackballControls; meshes decimated per segment with VTK quadric decimation (pyvista 0.49.3), uint16-quantised, gzip + base64 inline, decoded with `DecompressionStream` | GC5521, 675 segments, 2.03 M → 0.50 M faces | 4.1 MB self-contained page (needs internet for three.js). Segment / uniform colours, skeleton overlay, xy/xz/yz/oblique presets, scale bar, axis triad, click → segment id + mag-1 position. Built in ~10 s. Not checked in a browser by Claude (no headless browser on the node); JS syntax checked with node. | `outputs/GC5521/GC5521_surface.html` (`src/scripts/cell_web_viewer.py`) |
 | 2026-11-27 | Mitos + see-through cell: scikit-image 0.26.0 marching cubes of Gaussian-smoothed masks (mag 1), VTK quadric decimation 80 %; PyVista 0.49.3 / vtk-osmesa 9.3.1, cell opacity 0.22 | GC5521, 2,761 mitos (4.2 M faces), full cell and dendrite close-up | **Depth peeling with vtk-osmesa drops translucent geometry entirely** (0 pixels): render without it (opaque first, VTK default ordering). Renders ~30 s. | `outputs/GC5521/mito/GC5521_mitos_*.png` (`src/scripts/mito_meshes.py`) |
-| 2026-11-27 | WebKnossos dataset with cell + mitos together (`cell_mito_dataset.py`; webknossos 4.3.3, zarr3): uint8 color masks with `defaultViewConfiguration` tints next to segmentation layers, since WebKnossos shows one segmentation layer at a time | GC5521, AC10061 (all-layer mitos) | Written and checked numerically and on a matplotlib preview slice; not yet viewed in WebKnossos by the user. | `/data/outputs/2026-11-27-mcv-mito-<cell>-all-layers/<cell>_cell_mito(_view)`, `outputs/GC5521/mito_all_layers/cell_mito_dataset_check.png` |
+| 2026-11-27 | WebKnossos dataset with cell + mitos together (`cell_mito_dataset.py`; webknossos 4.3.3, zarr3): uint8 color masks with `defaultViewConfiguration` tints next to segmentation layers, since WebKnossos shows one segmentation layer at a time | GC5521, AC10061 (all-layer mitos) | Written and checked numerically and on a matplotlib preview slice; user: whole-cell ad-hoc mesh in a few minutes, "all good". | `/data/outputs/2026-11-27-mcv-mito-<cell>-all-layers/<cell>_cell_mito(_view)`, `outputs/GC5521/mito_all_layers/cell_mito_dataset_check.png` |
 | 2026-11-27 | HTML viewer with mitos (`cell_web_viewer.py --mitos`), mitos decimated further (85 %) | GC5521: cell 0.50 M + mitos 0.63 M faces | 9.4 MB page; cell solid / see-through / hidden, mitos toggle, click → mito id (layer `mito_GC5521`), volume, position. JS syntax checked with node; not opened in a browser by Claude. | `outputs/GC5521/GC5521_cell_mitos.html` |
 
 ## 6. Open questions

@@ -23,7 +23,8 @@ from five existing resources:
 
 This project combines them into per-cell visualisations: the cell's surface built from supervoxels, its
 mitochondria restricted to the IPL, and the mitochondria assigned to the cell. The outputs are renders,
-interactive 3D web pages and WebKnossos datasets.
+interactive 3D web pages and WebKnossos datasets, including one per cell where the cell, its mitochondria and
+the EM can be viewed together.
 
 There is no new model training. This is integration and visualisation of existing data, done in about two
 days (2026-11-26 to 27) with Claude Code working inside a sandbox on an HPC GPU node. Once the procedure was
@@ -64,6 +65,7 @@ outputs/annotations/*.nml (user skeletons, untracked)
 | 5 `assemble` | Per-box stats (32 processes). Pieces are merged across box faces. A mito is kept if it has ≥ 50 voxels, ≥ 10 % in the IPL and < 50 % in the soma. It is assigned to the cell if it lies on the cell's segments. The step writes a WebKnossos dataset. | 23,093 kept, **1,662 in cell (156.7 µm³)** | 38,970 kept, **1,297 in cell (60.3 µm³)** |
 | 6 `render` | Mito meshes and renders, plus two interactive HTML pages. | | |
 | 7 `cleanup_tmp` | Deletes the predictions and watershed intermediates after the user's check. | 239 GB freed | 539 GB freed |
+| + `cell_mito_dataset.py` | Optional, run separately: a WebKnossos dataset with the cell and its mitos viewable together (Section 5). Done for the all-layer variant. | 62 s | 126 s |
 
 The user checks the results between steps. Claude reports suspected mergers with WebKnossos positions. The user
 confirms or rejects each one. Confirmed wrong segments go into `outputs/<cell>/exclude_segments.txt` and the
@@ -190,13 +192,41 @@ User prompts below are quoted verbatim from the session transcripts in
 - Both cells ran end to end in about 1 h (3 inference batches, none failed). Mitos with ≥ 10 % in the IPL matched
   the IPL version to within 2 objects. GC5521 gained 716 mitos, mostly in its axon; AC10061 gained 80.
 
-- WebKnossos shows only one segmentation layer at a time. The user asked for options to view the cell, its mitos
-  and the EM together. Claude listed four (annotation zip, separate datasets, a dataset linking the full
-  segmentation, a new per-cell dataset), and the user chose the last: the cell and its mitos are each written
-  as a tinted color mask and as a segmentation layer, plus a single-id copy of the cell for a one-click 3D mesh.
-  The viewing copy links the segmentation's existing meshfile from GPFS, so no remeshing was needed.
+### 4.8 Cell, mitos and EM together in WebKnossos (2026-11-27)
 
-### 4.8 Honest limits and mistakes (good for a "what to watch for" slide)
+> "Can you remind me if there is a webknossos version that I could view the segmentation and mitos together in?
+> If not, can you enumerate options and suggest a best method for this? […] The most ideal version would have
+> either the cell and the mitochondria viewable at the same time (as well as the raw EM color layer) meaning one
+> of them would have to be another color layer (for the cell, or for all mitos in the cell). If this is not
+> available, do not do anything yet, but list options and give your suggestion for the best option."
+
+- The problem: WebKnossos shows only one segmentation layer at a time, and the cell existed only as supervoxel ids
+  inside the full oversegmentation. No existing dataset showed the cell and its mitos together.
+- Claude checked what existed, built nothing, and listed four options:
+  1. a loadable annotation zip, as for the mito evals
+  2. separate datasets, as before
+  3. a new dataset linking the full segmentation
+  4. a new per-cell dataset with extra layers (recommended)
+
+  The user chose option 4 ("option 4 is perfect").
+- The user then asked: "Could the mesh be rendered for the whole cell (all the supervoxels) in the 3D view, or
+  would this require remeshing?"
+  - Claude's answer: no remeshing is needed. The segmentation's existing meshfile stays valid if the original ids
+    are kept, but WebKnossos loads meshes one segment at a time, and the cell has hundreds of supervoxels plus
+    thousands of soma-fill segments.
+  - So Claude proposed an extra layer with the whole cell as a single id, for one-click ad-hoc meshing.
+  - The user pasted the apptainer bind lines, which gave the segmentation's GPFS location for linking its
+    meshfile.
+- **Result** (`src/scripts/cell_mito_dataset.py`, about 1–2 min per cell): the cell and its mitos are each written
+  as a tinted color mask and as a segmentation layer. The dataset opens as EM + cyan cell overlay + clickable mitos.
+  The user reported that the whole-cell ad-hoc mesh took "a few minutes max, all good".
+- Claude checked the dataset itself before the user saw it:
+  - no cell voxel lies outside the written boxes
+  - read-back on a test slice equals the source segmentation (uint64 ids kept)
+  - the cell-mito volume equals the export
+  - a matplotlib preview of the default view (`outputs/GC5521/mito_all_layers/cell_mito_dataset_check.png`)
+
+### 4.9 Honest limits and mistakes (good for a "what to watch for" slide)
 
 - **What Claude cannot see:**
   - It cannot see WebKnossos, so the user did all WebKnossos checks.
@@ -231,6 +261,7 @@ them into the deck repo rather than linking.
 | Mito close-up, dendrites | `…/mito/*_mitos_{oblique,xy,xz}_dendrites.png` | same |
 | Mitos in all layers (variant) | `outputs/GC5521/mito_all_layers/GC5521_mitos_{oblique,xy,xz}.png` (axon mitos visible) | `outputs/AC10061/mito_all_layers/AC10061_mitos_{oblique,xy,xz}.png` |
 | Inference boxes, all layers | `outputs/GC5521/mito_all_layers/boxes_all.png` | `outputs/AC10061/mito_all_layers/boxes_all.png` |
+| Cell + mitos layers on EM (preview of the WebKnossos default view) | `outputs/GC5521/mito_all_layers/cell_mito_dataset_check.png` | — |
 | Soma mitos: before → after | `outputs/GC5521/mito/v1/GC5521_mitos_oblique.png` → `outputs/GC5521/mito/GC5521_mitos_oblique.png` | — |
 
 ### Interactive pages
@@ -258,6 +289,16 @@ Claude artifacts are private until the user shares them.
 | `2026-11-27-mcv-mito-GC5521-all-layers/GC5521_cell_mito` (+ `_view`: EM and meshfile linked from GPFS) | **cell and mitos together**: color masks `cell_GC5521_mask`, `mito_GC5521_mask`; segmentations `cell_GC5521` (supervoxel ids), `cell_GC5521_whole`, `mito`, `mito_GC5521` | 418 MB |
 | `2026-11-27-mcv-mito-AC10061-all-layers/AC10061_cell_mito` (+ `_view`) | same layers for AC10061 | 951 MB |
 
+**Viewing the cell and its mitos together** (`<cell>_cell_mito_view`):
+- **Default view:** EM + cell as a cyan color overlay (`cell_<cell>_mask`) + the cell's mitos as a clickable
+  segmentation (`mito_<cell>`, ids as in `objects.csv`).
+- **Swapped view:** switch on `mito_<cell>_mask` (magenta) and `cell_<cell>`, which gives clickable supervoxel ids
+  and precomputed per-supervoxel meshes from the linked meshfile.
+- **Whole-cell 3D mesh:** switch on `cell_<cell>_whole` and compute an ad-hoc mesh. One click meshes the whole
+  cell in a few minutes (user).
+- **Why two forms of each:** WebKnossos shows only one segmentation layer at a time, so the cell and its mitos are
+  each stored both as a color mask and as a segmentation layer.
+
 Each run directory also holds `objects.csv`, with one row per kept mito: volume, IPL fraction, soma fraction,
 cell assignment and centre.
 
@@ -276,7 +317,7 @@ cell assignment and centre.
 | Mitos in the cell, all layers | 2,376 (189.6 µm³) | 1,378 (62.6 µm³) |
 | Intermediate storage, deleted after the check | 239 GB | 539 GB |
 
-Project size: 20 commits, about 2,800 lines (package, scripts, viewer template, tests), 17 tests.
+Project size: 24 commits, about 3,100 lines (package, scripts, viewer template, tests), 18 tests.
 
 ## 6. Caveats to mention
 
