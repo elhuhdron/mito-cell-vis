@@ -63,7 +63,7 @@ Named `YYYY-MM-DD-mcv-<description>` (`mito_cell_vis.paths.new_output_dir`).
 | Directory | Contents |
 |---|---|
 | `2026-11-27-mcv-mito-GC5521` | Per-cell mito export of GC5521 (675-segment set, IPL boxes): `work/` (pred, inst, stats, merge, logs), `objects.csv`, dataset `GC5521_mito`, viewing copy `GC5521_mito_view` (GPFS EM link). |
-| `2026-11-27-mcv-mito-AC10061` | Per-cell mito export of AC10061 (final procedure): dataset `AC10061_mito`, viewing copy `AC10061_mito_view`, `objects.csv`, `work/` (pred + inst kept until the user has checked). |
+| `2026-11-27-mcv-mito-AC10061` | Per-cell mito export of AC10061 (final procedure): dataset `AC10061_mito`, viewing copy `AC10061_mito_view`, `objects.csv`, `work/` (stats, merge, logs; pred + inst, 539 GB, deleted 2026-11-27 after the user's check). |
 | `2026-11-27-mcv-mito-GC5521-timing` | Timing test (stage 3). **Deleted 2026-11-27** (user). |
 
 ## 3. Pipeline stages
@@ -213,7 +213,7 @@ in one dendrite and loses one branch tip. Inference was not rerun: the boxes and
 superset of the new region (the `mito` layer therefore still covers the old region around the removed blob).
 **Current: 1,040 segments with meshes (1,041 ids), 1,297 mitos in AC10061 (60.3 µm³).** v1 outputs:
 `outputs/AC10061/v1_before_exclusion/`, `AC10061_mito_v1(_view)`, `objects_v1.csv`, `work/{stats,merge}_v1`.
-Pages `outputs/AC10061/AC10061_{surface,cell_mitos}.html`.
+Pages `outputs/AC10061/AC10061_{surface,cell_mitos}.html`. Temporary files (`work/pred`, `work/inst`) deleted 2026-11-27 (`process_cell.sh AC10061 cleanup_tmp`).
 
 ## 4. Decisions
 
