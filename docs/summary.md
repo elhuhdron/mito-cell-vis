@@ -190,6 +190,12 @@ User prompts below are quoted verbatim from the session transcripts in
 - Both cells ran end to end in about 1 h (3 inference batches, none failed). Mitos with ≥ 10 % in the IPL matched
   the IPL version to within 2 objects. GC5521 gained 716 mitos, mostly in its axon; AC10061 gained 80.
 
+- WebKnossos shows only one segmentation layer at a time. The user asked for options to view the cell, its mitos
+  and the EM together. Claude listed four (annotation zip, separate datasets, a dataset linking the full
+  segmentation, a new per-cell dataset), and the user chose the last: the cell and its mitos are each written
+  as a tinted color mask and as a segmentation layer, plus a single-id copy of the cell for a one-click 3D mesh.
+  The viewing copy links the segmentation's existing meshfile from GPFS, so no remeshing was needed.
+
 ### 4.8 Honest limits and mistakes (good for a "what to watch for" slide)
 
 - **What Claude cannot see:**
@@ -249,6 +255,8 @@ Claude artifacts are private until the user shares them.
 | `2026-11-27-mcv-mito-AC10061/AC10061_mito` (+ `_view`) | `mito`, `mito_AC10061` | 332 MB |
 | `2026-11-27-mcv-mito-GC5521-all-layers/GC5521_mito_all_layers` (+ `_view`) | `mito`, `mito_GC5521` (all layers, soma omitted) | 156 MB |
 | `2026-11-27-mcv-mito-AC10061-all-layers/AC10061_mito_all_layers` (+ `_view`) | `mito`, `mito_AC10061` (all layers, soma omitted) | 338 MB |
+| `2026-11-27-mcv-mito-GC5521-all-layers/GC5521_cell_mito` (+ `_view`: EM and meshfile linked from GPFS) | **cell and mitos together**: color masks `cell_GC5521_mask`, `mito_GC5521_mask`; segmentations `cell_GC5521` (supervoxel ids), `cell_GC5521_whole`, `mito`, `mito_GC5521` | 418 MB |
+| `2026-11-27-mcv-mito-AC10061-all-layers/AC10061_cell_mito` (+ `_view`) | same layers for AC10061 | 951 MB |
 
 Each run directory also holds `objects.csv`, with one row per kept mito: volume, IPL fraction, soma fraction,
 cell assignment and centre.

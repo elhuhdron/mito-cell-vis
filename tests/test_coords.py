@@ -42,3 +42,11 @@ def test_relabel_keeps_large_ids_exact():
 def test_relabel_without_background():
     lab, lut = relabel_sequential_u64(np.array([5, 7, 5], dtype=np.uint64))
     assert lab.tolist() == [1, 2, 1] and lut.tolist() == [0, 5, 7]
+
+
+def test_in_sorted_u64_large_ids():
+    from mito_cell_vis.coords import in_sorted_u64
+    big = np.uint64(2**53 + 1)  # not representable in float64
+    ids = np.array([5, 63_587_090_779, big], dtype=np.uint64)
+    a = np.array([[0, 5, 63_587_090_778], [big, big - np.uint64(1), np.uint64(2**64 - 1)]], dtype=np.uint64)
+    assert in_sorted_u64(a, ids).tolist() == [[False, True, False], [True, False, False]]

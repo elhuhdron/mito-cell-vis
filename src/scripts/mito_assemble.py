@@ -31,7 +31,6 @@ import argparse
 import json
 import multiprocessing as mp
 import os
-import shutil
 import time
 from concurrent.futures import ProcessPoolExecutor
 from pathlib import Path
@@ -40,11 +39,11 @@ import numpy as np
 import pandas as pd
 
 from mito_cell_vis import paths
+from mito_cell_vis.wk_view import make_view_copy
 from mito_cell_vis.mito_objects import FACES, STAT_KEYS, UnionFind, box_stats, face_pairs, touching_faces
 
 MAGS = [(1, 1, 1), (2, 2, 1), (4, 4, 2), (8, 8, 4), (16, 16, 8)]
 SHARD = 1024
-VIEW_PRECEDENT = Path("/data/outputs/2026-11-24-retina-layers-volume/Retina_macaque_MEA_REIMAGE-ufine-layers")
 
 
 def _soma_mask(path, offset, size):
@@ -236,16 +235,7 @@ def cmd_write(a):
     print(f"wrote {len(jobs)} boxes ({time.time() - t0:.0f} s) -> {dpath}")
 
     # viewing copy: same layers (copied), EM linked through absolute GPFS paths (never accessed from here)
-    vpath = paths.check_output_path(out / f"{dname}_view", must_not_exist=True)
-    shutil.copytree(dpath, vpath, symlinks=False)
-    props = json.loads((vpath / "datasource-properties.json").read_text())
-    prec = json.loads((VIEW_PRECEDENT / "datasource-properties.json").read_text())
-    color = next(l for l in prec["dataLayers"] if l["name"] == "color")
-    if not all(str(m["path"]).startswith(str(paths.GPFS_EM_DATASET)) for m in color["mags"]):
-        raise ValueError("precedent color layer does not point to the GPFS EM dataset")
-    props["dataLayers"] = [color] + props["dataLayers"]
-    props["id"] = {"name": f"{dname}_view", "team": ""}
-    (vpath / "datasource-properties.json").write_text(json.dumps(props, indent=2))
+    vpath = make_view_copy(dpath, out / f"{dname}_view")
     print(f"viewing copy with GPFS EM link -> {vpath}")
 
 

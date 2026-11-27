@@ -42,6 +42,10 @@ missing sections). Facts below were read from `datasource-properties.json` and `
   `masks` layers point to `/gpfs/soma_fs/cne-mSEM/webknossos/…` (not reachable from the sandbox).
 - **EM on GPFS** (for links in viewing copies only, inferred from the JELLI metadata, never accessed):
   `/gpfs/soma_fs/cne-mSEM/webknossos/Retina_macaque_MEA_REIMAGE-ufine-dev/color/{1,2-2-1,4-4-2,…}`.
+- **GPFS locations of all three inputs** (user's apptainer binds, 2026-11-27): `/data/inputs/<name>` is bound
+  read-only from `/gpfs/soma_fs/cne-mSEM/webknossos/<name>`. Segmentation meshfile on GPFS:
+  `…/Retina_macaque_MEA_REIMAGE-ufine-dev-JELLI-20250904_1_mea_baseline__test1_fold4-1480/mutex_watershed_1_1_1/meshes/meshfile`
+  (`paths.GPFS_SEG_DATASET`; written into viewing copies, never accessed).
 - Mounts: all three `/data/inputs` datasets are apptainer read-only binds (`/proc/mounts`, 2026-11-26).
 
 ### Inventory
@@ -65,8 +69,8 @@ Named `YYYY-MM-DD-mcv-<description>` (`mito_cell_vis.paths.new_output_dir`).
 |---|---|
 | `2026-11-27-mcv-mito-GC5521` | Per-cell mito export of GC5521 (675-segment set, IPL boxes): `work/` (pred, inst, stats, merge, logs), `objects.csv`, dataset `GC5521_mito`, viewing copy `GC5521_mito_view` (GPFS EM link). |
 | `2026-11-27-mcv-mito-AC10061` | Per-cell mito export of AC10061 (final procedure): dataset `AC10061_mito`, viewing copy `AC10061_mito_view`, `objects.csv`, `work/` (stats, merge, logs; pred + inst, 539 GB, deleted 2026-11-27 after the user's check). |
-| `2026-11-27-mcv-mito-GC5521-all-layers` | GC5521, variant without the IPL restriction (`MITO_REGION=all`): dataset `GC5521_mito_all_layers` (+ `_view`), `objects.csv`, `work/` (pred 206 GB + inst 78 GB kept until the user's check). |
-| `2026-11-27-mcv-mito-AC10061-all-layers` | AC10061, same variant: dataset `AC10061_mito_all_layers` (+ `_view`), `objects.csv`, `work/` (pred 392 GB + inst 147 GB kept until the user's check). |
+| `2026-11-27-mcv-mito-GC5521-all-layers` | GC5521, variant without the IPL restriction (`MITO_REGION=all`): dataset `GC5521_mito_all_layers` (+ `_view`), combined cell + mito dataset `GC5521_cell_mito` (+ `_view`, 418 MB each), `objects.csv`, `work/` (pred 206 GB + inst 78 GB kept until the user's check). |
+| `2026-11-27-mcv-mito-AC10061-all-layers` | AC10061, same variant: dataset `AC10061_mito_all_layers` (+ `_view`), combined dataset `AC10061_cell_mito` (+ `_view`, 951 MB each), `objects.csv`, `work/` (pred 392 GB + inst 147 GB kept until the user's check). |
 | `2026-11-27-mcv-mito-GC5521-timing` | Timing test (stage 3). **Deleted 2026-11-27** (user). |
 
 ## 3. Pipeline stages
@@ -247,9 +251,34 @@ Pages (private artifacts): GC5521 https://claude.ai/artifact/Kb1CYWBMoeNvUNicfHe
 https://claude.ai/artifact/PSA9TsPQW4smbKojmGWf28. Temporary files (`work/pred`, `work/inst`, 823 GB) not deleted
 yet (`MITO_REGION=all process_cell.sh <cell> cleanup_tmp` after the user's check).
 
+### Combined cell + mito WebKnossos dataset (2026-11-27)
+
+WebKnossos shows one segmentation layer at a time, so `src/scripts/cell_mito_dataset.py` writes the cell and its
+mitos both as tinted color masks and as segmentation layers (user chose this, "option 4", over an annotation zip or
+a dataset linking the full segmentation). Dataset `<cell>_cell_mito` in the all-layers run dir (mito version: all
+layers, soma mitos omitted; user):
+
+| Kind | Layer | Content |
+|---|---|---|
+| color | `cell_<cell>_mask` (uint8) | 255 on the cell's supervoxels + soma-fill segments (fill voxels not included; user); default on, tint (0, 200, 255), alpha 35 |
+| color | `mito_<cell>_mask` (uint8) | 255 on the cell's mitos; default off, tint magenta, alpha 70 |
+| segmentation | `cell_<cell>` (uint64) | the cell's voxels with their original `mutex_watershed_1_1_1` ids; default off |
+| segmentation | `cell_<cell>_whole` (uint8) | whole cell = id 1, for a one-click ad-hoc mesh of the whole cell; default off |
+| segmentation | `mito`, `mito_<cell>` | copies from `<cell>_mito_all_layers`; `mito_<cell>` default on |
+
+Written over the mito run's boxes, mags 1 to 16-16-8 by striding. `_view` copy: EM linked from GPFS, and for
+`cell_<cell>` the segmentation's meshfile linked from GPFS (precomputed per-supervoxel meshes; valid because the ids are
+the original ones; untested whether WebKnossos accepts the absolute attachment path). Checks: no cell voxel on a box
+face without a neighbouring box (both cells), read-back equal to the source segmentation on a test slice
+(`outputs/GC5521/mito_all_layers/cell_mito_dataset_check.png`), cell-mito volume equal to the export.
+GC5521: 3,826 ids, cell 2,681 µm³, 62 s; 0.65 µm³ of the cell's mitos lie outside the cell mask (edges on neighbouring
+supervoxels). AC10061: 1,441 ids, cell 1,353 µm³, 126 s. Not yet seen in WebKnossos (tint, ad-hoc meshing speed,
+meshfile link): needs the user's screenshots.
+
 ## 4. Decisions
 
 - 2026-11-26 (user): soma holes are filled by adding interior segments; a 3D voxel fill is also acceptable.
+- 2026-11-27 (user): combined WebKnossos dataset per cell (`cell_mito_dataset.py`): cell and cell mitos each as a color mask and a segmentation layer, all-layer mitos only, soma-fill segments in the cell mask but not the fill voxels, a whole-cell single-id layer for meshing, meshfile linked from GPFS in the viewing copy.
 - 2026-11-27 (user): additional export of both cells without the IPL restriction, soma mitos still omitted (variant `MITO_REGION=all`, stage 3). The IPL exports are kept unchanged next to it.
 - 2026-11-27 (user): mito export restricted to the IPL using retinal layers v4 (region and object rule in stage 3); storage for tight boxes is acceptable. Object rule: a mito is kept if ≥ 10 % of its voxels are in the IPL (user, changed from 50 %); this applies to mitos only, the cell is always shown whole.
 - 2026-11-27 (user): segments of a tree = the id at each node only. The `RAG manual:`/`RAG root: seg=` comment ids come from a supervoxel-merging script that may be buggy (all 22 disagreeing ids in GC5521 name neighbouring segments, incl. 4 block-cut neighbour pieces); they are reported, not used (`cell_segments.py --add-comment-ids` restores the old rule). Nodes on id 0 take the nearest non-zero voxel within ±(4, 4, 1) voxels, preferring ids already hit by the tree. Replaces the 2026-11-26 rule (node ids ∪ comment ids).
@@ -278,6 +307,7 @@ One row per approach. Record the packages and versions used.
 | 2026-11-27 | As above, node-only segment set (675 segments) + soma fill | GC5521 | No box-shaped neighbour pieces left; dendrites and axon continuous at full-cell scale. | `outputs/GC5521/*_nodeonly.png` |
 | 2026-11-27 | Interactive HTML page: three.js 0.160.0 (jsDelivr, ES modules), orthographic camera + TrackballControls; meshes decimated per segment with VTK quadric decimation (pyvista 0.49.3), uint16-quantised, gzip + base64 inline, decoded with `DecompressionStream` | GC5521, 675 segments, 2.03 M → 0.50 M faces | 4.1 MB self-contained page (needs internet for three.js). Segment / uniform colours, skeleton overlay, xy/xz/yz/oblique presets, scale bar, axis triad, click → segment id + mag-1 position. Built in ~10 s. Not checked in a browser by Claude (no headless browser on the node); JS syntax checked with node. | `outputs/GC5521/GC5521_surface.html` (`src/scripts/cell_web_viewer.py`) |
 | 2026-11-27 | Mitos + see-through cell: scikit-image 0.26.0 marching cubes of Gaussian-smoothed masks (mag 1), VTK quadric decimation 80 %; PyVista 0.49.3 / vtk-osmesa 9.3.1, cell opacity 0.22 | GC5521, 2,761 mitos (4.2 M faces), full cell and dendrite close-up | **Depth peeling with vtk-osmesa drops translucent geometry entirely** (0 pixels): render without it (opaque first, VTK default ordering). Renders ~30 s. | `outputs/GC5521/mito/GC5521_mitos_*.png` (`src/scripts/mito_meshes.py`) |
+| 2026-11-27 | WebKnossos dataset with cell + mitos together (`cell_mito_dataset.py`; webknossos 4.3.3, zarr3): uint8 color masks with `defaultViewConfiguration` tints next to segmentation layers, since WebKnossos shows one segmentation layer at a time | GC5521, AC10061 (all-layer mitos) | Written and checked numerically and on a matplotlib preview slice; not yet viewed in WebKnossos by the user. | `/data/outputs/2026-11-27-mcv-mito-<cell>-all-layers/<cell>_cell_mito(_view)`, `outputs/GC5521/mito_all_layers/cell_mito_dataset_check.png` |
 | 2026-11-27 | HTML viewer with mitos (`cell_web_viewer.py --mitos`), mitos decimated further (85 %) | GC5521: cell 0.50 M + mitos 0.63 M faces | 9.4 MB page; cell solid / see-through / hidden, mitos toggle, click → mito id (layer `mito_GC5521`), volume, position. JS syntax checked with node; not opened in a browser by Claude. | `outputs/GC5521/GC5521_cell_mitos.html` |
 
 ## 6. Open questions

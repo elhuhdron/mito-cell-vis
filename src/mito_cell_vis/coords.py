@@ -49,3 +49,16 @@ def relabel_sequential_u64(ids: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         lut = np.concatenate([np.zeros(1, np.uint64), lut])
         inv = inv + 1
     return inv.reshape(ids.shape).astype(np.uint32), lut
+
+
+def in_sorted_u64(a: np.ndarray, ids_sorted: np.ndarray) -> np.ndarray:
+    """Membership of uint64 array ``a`` in sorted uint64 ``ids_sorted`` (searchsorted; no casts, any shape)."""
+    a = np.asarray(a)
+    ids_sorted = np.asarray(ids_sorted)
+    if a.dtype != np.uint64 or ids_sorted.dtype != np.uint64:
+        raise TypeError("expects uint64 arrays")
+    if ids_sorted.size == 0:
+        return np.zeros(a.shape, bool)
+    i = np.searchsorted(ids_sorted, a)
+    np.minimum(i, ids_sorted.size - 1, out=i)
+    return ids_sorted[i] == a

@@ -30,6 +30,9 @@ LAYERS_DATASET = OUTPUTS_ROOT / "2026-11-24-retina-layers-volume" / "retina_laye
 # Where the EM lives on GPFS, for linking it from viewing copies in WebKnossos.
 # Inferred, not reachable from the sandbox: write it into metadata, never open it.
 GPFS_EM_DATASET = Path("/gpfs/soma_fs/cne-mSEM/webknossos/Retina_macaque_MEA_REIMAGE-ufine-dev")
+# GPFS location of the segmentation dataset (from the user's apptainer bind, 2026-11-27): /data/inputs/<name> is bound
+# from /gpfs/soma_fs/cne-mSEM/webknossos/<name>. For linking its meshfile from viewing copies only; never open it.
+GPFS_SEG_DATASET = Path("/gpfs/soma_fs/cne-mSEM/webknossos") / SEG_DATASET.name
 
 ANNOTATIONS_DIR = REPO_ROOT / "outputs" / "annotations"  # user-supplied, read only
 PLOTS_DIR = REPO_ROOT / "outputs"
