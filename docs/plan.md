@@ -63,6 +63,7 @@ Named `YYYY-MM-DD-mcv-<description>` (`mito_cell_vis.paths.new_output_dir`).
 | Directory | Contents |
 |---|---|
 | `2026-11-27-mcv-mito-GC5521` | Per-cell mito export of GC5521 (675-segment set, IPL boxes): `work/` (pred, inst, stats, merge, logs), `objects.csv`, dataset `GC5521_mito`, viewing copy `GC5521_mito_view` (GPFS EM link). |
+| `2026-11-27-mcv-mito-AC10061` | Per-cell mito export of AC10061 (final procedure): dataset `AC10061_mito`, viewing copy `AC10061_mito_view`, `objects.csv`, `work/` (pred + inst kept until the user has checked). |
 | `2026-11-27-mcv-mito-GC5521-timing` | Timing test (stage 3). **Deleted 2026-11-27** (user). |
 
 ## 3. Pipeline stages
@@ -191,6 +192,19 @@ Accepted by the user after GC5521 ("everything looks great"). Run every new cell
 
 Claude checks the renders (PNG) and the block-face report before reporting. Run directory:
 `/data/outputs/<date>-mcv-mito-<cell>`, recorded in `outputs/<cell>/mito/run_dir.txt` and in Section 2.
+
+### AC10061 (2026-11-27, final procedure)
+
+`AC10061.nml`, tree `AC10061_CPv2 (copy)`: 1,091 nodes, none on id 0; all 995 comment ids agree with the voxel
+lookup; **1,043 segments** (1 without a mesh: 33643260807). Block-face check: two segments > 5 µm², both with
+nodes on them (kept by the node-only rule, listed for the user in `outputs/AC10061/segments_to_check.md`):
+25965641721 (58 µm², 160 µm³, 6 nodes, block-shaped piece in the IPL) and 23745145913 (46 µm², 32 µm³, 4 nodes);
+together they carry 18 of the cell's mitos (0.2 µm³). Soma fill 464 µm³, 400 interior segments.
+IPL region 24,377 µm³, cell 77 % in the IPL; **230 boxes, 26.3 G voxels** (box planning 354 s). Projected
+inference 23.6 min in one batch, so `process_cell.sh` split it into 2 batches (12.0 / 11.9 min projected; 880 /
+899 s actual incl. watershed), 920 jobs, none failed. Stats 68 s, merge 3 s, write 81 s.
+Result: 48,998 pieces → 46,408 objects; 38,970 kept, 445 soma objects omitted (9.2 µm³); **1,315 mitos in
+AC10061 (60.5 µm³, median 0.040 µm³)**. Pages `outputs/AC10061/AC10061_{surface,cell_mitos}.html`.
 
 ## 4. Decisions
 
