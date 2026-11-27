@@ -65,6 +65,8 @@ Named `YYYY-MM-DD-mcv-<description>` (`mito_cell_vis.paths.new_output_dir`).
 |---|---|
 | `2026-11-27-mcv-mito-GC5521` | Per-cell mito export of GC5521 (675-segment set, IPL boxes): `work/` (pred, inst, stats, merge, logs), `objects.csv`, dataset `GC5521_mito`, viewing copy `GC5521_mito_view` (GPFS EM link). |
 | `2026-11-27-mcv-mito-AC10061` | Per-cell mito export of AC10061 (final procedure): dataset `AC10061_mito`, viewing copy `AC10061_mito_view`, `objects.csv`, `work/` (stats, merge, logs; pred + inst, 539 GB, deleted 2026-11-27 after the user's check). |
+| `2026-11-27-mcv-mito-GC5521-all-layers` | GC5521, variant without the IPL restriction (`MITO_REGION=all`): dataset `GC5521_mito_all_layers` (+ `_view`), `objects.csv`, `work/` (pred 206 GB + inst 78 GB kept until the user's check). |
+| `2026-11-27-mcv-mito-AC10061-all-layers` | AC10061, same variant: dataset `AC10061_mito_all_layers` (+ `_view`), `objects.csv`, `work/` (pred 392 GB + inst 147 GB kept until the user's check). |
 | `2026-11-27-mcv-mito-GC5521-timing` | Timing test (stage 3). **Deleted 2026-11-27** (user). |
 
 ## 3. Pipeline stages
@@ -216,9 +218,39 @@ superset of the new region (the `mito` layer therefore still covers the old regi
 `outputs/AC10061/v1_before_exclusion/`, `AC10061_mito_v1(_view)`, `objects_v1.csv`, `work/{stats,merge}_v1`.
 Pages `outputs/AC10061/AC10061_{surface,cell_mitos}.html`. Temporary files (`work/pred`, `work/inst`) deleted 2026-11-27 (`process_cell.sh AC10061 cleanup_tmp`).
 
+### Variant: all layers, soma mitos omitted (2026-11-27)
+
+User request: "re-exporting the two visualizations but this time only excluding mitochondria from the soma but not
+restricting to the IPL". Same procedure and settings, except region = cell ⊕ 1 µm in all layers
+(`mito_boxes.py --no-layer-restrict`, files `region_all.npz` / `boxes_all.*`; the IPL is still stored for
+`ipl_frac`) and no IPL keep rule (`merge --layer-frac 0`); the soma rule (< 50 % in the soma mask) is unchanged.
+Run with `MITO_REGION=all src/scripts/process_cell.sh <cell> boxes infer assemble render` (segments and cleanup are
+shared with the IPL version). Outputs are separate, so the IPL version is kept untouched: repo
+`outputs/<cell>/mito_all_layers/` (boxes, renders, meshes, `run_dir.txt`, logs), page
+`outputs/<cell>/<cell>_cell_mitos_all_layers.html`, run dir `/data/outputs/2026-11-27-mcv-mito-<cell>-all-layers`.
+The model is not validated outside the IPL (Section 6); the user asked for these mitos anyway.
+
+| | GC5521 | AC10061 |
+|---|---|---|
+| Boxes / voxels | 84 / 13.8 G (IPL: 68 / 11.6 G); planning 78 s | 230 / 26.3 G (IPL: 230 / 26.3 G); planning 262 s |
+| Inference + watershed | 1 batch, 336 jobs, 912 s, none failed | 2 batches, 920 jobs, 968 + 858 s, none failed |
+| Objects | 38,675 pieces → 36,471; 4,379 < 50 voxels; 4,026 soma objects omitted (81.0 µm³) | 49,544 → 46,963; 4,653 < 50 voxels; 1,078 soma (30.7 µm³) |
+| Kept / **in cell** | 28,066 / **2,376 (189.6 µm³, median 0.046 µm³)** | 41,232 / **1,378 (62.6 µm³, median 0.039 µm³)** |
+| of these ≥ 10 % in IPL | 1,660 (IPL version: 1,662) | 1,298 (IPL version: 1,297) |
+| new, < 10 % in IPL | 716 (33.0 µm³, median 0.024 µm³): axon and dendrites outside the IPL | 80 (2.3 µm³, median 0.021 µm³) |
+
+The in-cell mitos with ≥ 10 % in the IPL match the IPL version, as expected. GC5521: 10 in-cell mitos have their
+centre in the soma mask but only 37–50 % of their voxels in it (kept by the 50 % rule, 0.16 µm³). The "dendrites"
+close-up of `mito_meshes.py` (5th–95th percentile of mito centres) now includes most of the GC5521 axon, so it is not
+a close-up for that cell.
+Pages (private artifacts): GC5521 https://claude.ai/artifact/Kb1CYWBMoeNvUNicfHeYCH, AC10061
+https://claude.ai/artifact/PSA9TsPQW4smbKojmGWf28. Temporary files (`work/pred`, `work/inst`, 823 GB) not deleted
+yet (`MITO_REGION=all process_cell.sh <cell> cleanup_tmp` after the user's check).
+
 ## 4. Decisions
 
 - 2026-11-26 (user): soma holes are filled by adding interior segments; a 3D voxel fill is also acceptable.
+- 2026-11-27 (user): additional export of both cells without the IPL restriction, soma mitos still omitted (variant `MITO_REGION=all`, stage 3). The IPL exports are kept unchanged next to it.
 - 2026-11-27 (user): mito export restricted to the IPL using retinal layers v4 (region and object rule in stage 3); storage for tight boxes is acceptable. Object rule: a mito is kept if ≥ 10 % of its voxels are in the IPL (user, changed from 50 %); this applies to mitos only, the cell is always shown whole.
 - 2026-11-27 (user): segments of a tree = the id at each node only. The `RAG manual:`/`RAG root: seg=` comment ids come from a supervoxel-merging script that may be buggy (all 22 disagreeing ids in GC5521 name neighbouring segments, incl. 4 block-cut neighbour pieces); they are reported, not used (`cell_segments.py --add-comment-ids` restores the old rule). Nodes on id 0 take the nearest non-zero voxel within ±(4, 4, 1) voxels, preferring ids already hit by the tree. Replaces the 2026-11-26 rule (node ids ∪ comment ids).
 - 2026-11-26: mitos are exported per cell in this repo, not by the whole-IPL export (boxes refined 2026-11-27, stage 3).
@@ -256,5 +288,5 @@ Raise these when they become relevant. Move answered ones to Section 4 with a da
 - **Which cells:** specific skeleton trees or cell types, how many, and which retinal layers?
 - **Skeleton source:** which NMLs will be in `outputs/annotations/`? Is the `nodes_with_labels.pkl` table the same annotation, and were `_mergecorr_261116` / `-split-by-6afad4c8…` made from these skeletons?
 - **Merger handling:** how to treat segments shared by several trees (drop, give to the tree with the most nodes, flag).
-- **Mitochondria outside the IPL:** the model is not validated there. Is visual plausibility enough for visualisation?
+- **Mitochondria outside the IPL:** the model is not validated there. The user asked for the all-layer variant (2026-11-27); the outside-IPL mitos (mostly the GC5521 axon) have not been checked against the EM yet.
 - **Segment ID handling for rendering and export:** relabel per cell (compact ids + lookup table) or keep the original uint64 ids where the tool allows it.

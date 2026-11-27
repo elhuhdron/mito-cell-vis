@@ -9,7 +9,7 @@ How this file relates to the others:
 - `CLAUDE.md` holds the rules Claude works under.
 - This file only picks out what a talk needs. Update it when a new cell is finished or the workflow changes.
 
-State as of 2026-11-27: two cells finished, GC5521 (ON midget ganglion cell) and AC10061 (amacrine cell, NML group "Stellate Wavy").
+State as of 2026-11-27: two cells finished, GC5521 (ON midget ganglion cell) and AC10061 (amacrine cell, NML group "Stellate Wavy"), each in two versions: mitos restricted to the IPL, and mitos in all layers (soma mitos omitted in both).
 
 ## 1. One-slide pitch
 
@@ -176,7 +176,21 @@ User prompts below are quoted verbatim from the session transcripts in
   - Claude checked whether any neighbouring supervoxel continued the neurite. None did, so it removed both and
     added the per-cell exclusion file. The procedure did not otherwise change.
 
-### 4.7 Honest limits and mistakes (good for a "what to watch for" slide)
+### 4.7 A second export variant (2026-11-27)
+
+> "I had a request for re-exporting the two visualizations but this time only excluding mitochondria from the
+> soma but not restricting to the IPL. If everything is clear, please proceed with the exports exactly like last
+> time for the two provided annotations. Please either backup or rename the previous exports so that both version
+> are kept."
+
+- Claude added the variant as a switch (`MITO_REGION=all`) rather than a new procedure: region = cell ⊕ 1 µm in
+  all layers, no IPL keep rule, same soma rule. The defaults still give the IPL procedure.
+- Both versions are kept: the new outputs have their own names (`mito_all_layers/`, `*_all_layers`), and the IPL
+  outputs were not touched.
+- Both cells ran end to end in about 1 h (3 inference batches, none failed). Mitos with ≥ 10 % in the IPL matched
+  the IPL version to within 2 objects. GC5521 gained 716 mitos, mostly in its axon; AC10061 gained 80.
+
+### 4.8 Honest limits and mistakes (good for a "what to watch for" slide)
 
 - **What Claude cannot see:**
   - It cannot see WebKnossos, so the user did all WebKnossos checks.
@@ -209,6 +223,8 @@ them into the deck repo rather than linking.
 | Inference boxes (IPL-restricted) | `outputs/GC5521/mito/boxes_IPL.png` | `outputs/AC10061/mito/boxes_IPL.png` |
 | Mitos in the see-through cell | `outputs/GC5521/mito/GC5521_mitos_{oblique,xy,xz}.png` | `outputs/AC10061/mito/AC10061_mitos_{oblique,xy,xz}.png` |
 | Mito close-up, dendrites | `…/mito/*_mitos_{oblique,xy,xz}_dendrites.png` | same |
+| Mitos in all layers (variant) | `outputs/GC5521/mito_all_layers/GC5521_mitos_{oblique,xy,xz}.png` (axon mitos visible) | `outputs/AC10061/mito_all_layers/AC10061_mitos_{oblique,xy,xz}.png` |
+| Inference boxes, all layers | `outputs/GC5521/mito_all_layers/boxes_all.png` | `outputs/AC10061/mito_all_layers/boxes_all.png` |
 | Soma mitos: before → after | `outputs/GC5521/mito/v1/GC5521_mitos_oblique.png` → `outputs/GC5521/mito/GC5521_mitos_oblique.png` | — |
 
 ### Interactive pages
@@ -222,6 +238,8 @@ Claude artifacts are private until the user shares them.
 | GC5521 + mitos | `outputs/GC5521/GC5521_cell_mitos.html` (8.4 MB) | https://claude.ai/artifact/Ba1HanK7DL86TaZWGDAf5F |
 | AC10061 surface | `outputs/AC10061/AC10061_surface.html` (4.0 MB) | https://claude.ai/artifact/1kn2vJ32yjZPjSJ7vQZ56y |
 | AC10061 + mitos | `outputs/AC10061/AC10061_cell_mitos.html` (6.5 MB) | https://claude.ai/artifact/CRnEW1Ktefnu9DsXiExtDo |
+| GC5521 + mitos, all layers | `outputs/GC5521/GC5521_cell_mitos_all_layers.html` (9.6 MB) | https://claude.ai/artifact/Kb1CYWBMoeNvUNicfHeYCH |
+| AC10061 + mitos, all layers | `outputs/AC10061/AC10061_cell_mitos_all_layers.html` (6.6 MB) | https://claude.ai/artifact/PSA9TsPQW4smbKojmGWf28 |
 
 ### WebKnossos datasets (`/data/outputs`)
 
@@ -229,6 +247,8 @@ Claude artifacts are private until the user shares them.
 |---|---|---|
 | `2026-11-27-mcv-mito-GC5521/GC5521_mito` (+ `_view` with the EM linked from GPFS) | `mito` (all kept IPL mitos near the cell), `mito_GC5521` (cell's mitos) | 116 MB |
 | `2026-11-27-mcv-mito-AC10061/AC10061_mito` (+ `_view`) | `mito`, `mito_AC10061` | 332 MB |
+| `2026-11-27-mcv-mito-GC5521-all-layers/GC5521_mito_all_layers` (+ `_view`) | `mito`, `mito_GC5521` (all layers, soma omitted) | 156 MB |
+| `2026-11-27-mcv-mito-AC10061-all-layers/AC10061_mito_all_layers` (+ `_view`) | `mito`, `mito_AC10061` (all layers, soma omitted) | 338 MB |
 
 Each run directory also holds `objects.csv`, with one row per kept mito: volume, IPL fraction, soma fraction,
 cell assignment and centre.
@@ -245,14 +265,16 @@ cell assignment and centre.
 | Inference jobs (4 models) | 272, 10 min on 32 MIG slices | 920, 2 × ~15 min |
 | Mitos kept near the cell (IPL) | 23,093 | 38,970 |
 | Mitos in the cell | 1,662 (156.7 µm³, median 0.060 µm³) | 1,297 (60.3 µm³, median ≈ 0.04 µm³) |
+| Mitos in the cell, all layers | 2,376 (189.6 µm³) | 1,378 (62.6 µm³) |
 | Intermediate storage, deleted after the check | 239 GB | 539 GB |
 
 Project size: 20 commits, about 2,800 lines (package, scripts, viewer template, tests), 17 tests.
 
 ## 6. Caveats to mention
 
-- The mito model was trained and validated in the IPL only, so mitos are exported only there (plus a margin
-  for objects that are ≥ 10 % in the IPL).
+- The mito model was trained and validated in the IPL only, so the main export keeps only mitos there (plus a
+  margin for objects that are ≥ 10 % in the IPL). The all-layer variant includes unvalidated predictions outside
+  the IPL (mostly the GC5521 axon).
 - `mutex_watershed_1_1_1` includes mitos inside the neurite supervoxels, so mito-to-cell assignment is clear-cut:
   a mito lies either fully on the cell's segments or not at all.
 - Removing merger segments leaves small gaps in the cell surface: about 2 µm in one AC10061 dendrite, and one
