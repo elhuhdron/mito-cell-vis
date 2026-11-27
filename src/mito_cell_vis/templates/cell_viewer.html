@@ -1,0 +1,328 @@
+<title>__TITLE__</title>
+<style>
+/* Layout: full-bleed WebGL stage; quiet instrument panels float in the corners.
+   Single dark look by choice (EM-viewer convention): colours are fixed, color-scheme dark. */
+:root {
+  --stage: #15181c;        /* canvas ground, near the tone of EM membrane */
+  --panel: rgba(28, 32, 38, 0.86);
+  --line: #343b45;
+  --ink: #e6e2da;          /* primary text */
+  --ink-dim: #9aa3ad;      /* labels */
+  --accent: #e0b866;       /* membrane gold: active controls, picked point */
+  --font-ui: "IBM Plex Sans Condensed", "Arial Narrow", system-ui, sans-serif;
+  --font-data: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
+  color-scheme: dark;
+}
+html, body { height: 100%; }
+body { background: var(--stage); color: var(--ink); font-family: var(--font-ui); overflow: hidden; }
+#stage { position: fixed; inset: 0; }
+#stage canvas { display: block; width: 100%; height: 100%; touch-action: none; }
+.panel {
+  position: absolute; background: var(--panel); border: 1px solid var(--line); border-radius: 6px;
+  backdrop-filter: blur(6px); padding: 12px 14px; display: grid; gap: 10px; font-size: 13px;
+}
+#info {
+  top: calc(12px + env(safe-area-inset-top, 0px)); left: max(12px, env(safe-area-inset-left, 0px));
+  width: min(300px, calc(100vw - 24px));
+}
+h1 { margin: 0; font-size: 20px; font-weight: 600; letter-spacing: 0.01em; text-wrap: balance; }
+.sub { color: var(--ink-dim); font-size: 12px; line-height: 1.4; }
+.row { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.label { color: var(--ink-dim); font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; min-width: 52px; }
+button {
+  font: 500 12px var(--font-ui); color: var(--ink); background: transparent; border: 1px solid var(--line);
+  border-radius: 4px; padding: 4px 9px; cursor: pointer;
+}
+button:hover { border-color: var(--ink-dim); }
+button[aria-pressed="true"] { border-color: var(--accent); color: var(--accent); }
+button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+#pick { font-family: var(--font-data); font-size: 12px; display: grid; gap: 4px; }
+#pick .k { color: var(--ink-dim); font-family: var(--font-ui); font-size: 11px; letter-spacing: 0.06em; text-transform: uppercase; }
+#pick .v { user-select: all; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+#hint { color: var(--ink-dim); font-size: 12px; }
+#scale {
+  position: absolute; bottom: calc(18px + env(safe-area-inset-bottom, 0px)); left: max(18px, env(safe-area-inset-left, 0px));
+  font: 500 12px var(--font-data); color: var(--ink); display: grid; gap: 4px; pointer-events: none;
+}
+#scale .bar { height: 3px; background: var(--ink); }
+#loading {
+  position: absolute; inset: 0; display: grid; place-items: center; color: var(--ink-dim); font-size: 14px;
+  pointer-events: none;
+}
+#foot {
+  position: absolute; bottom: calc(14px + env(safe-area-inset-bottom, 0px)); right: max(110px, calc(env(safe-area-inset-right, 0px) + 110px));
+  color: var(--ink-dim); font-size: 11px; text-align: right; max-width: 46vw; pointer-events: none;
+}
+@media (max-width: 520px) {
+  #foot { display: none; }
+  #info { gap: 8px; padding: 10px 12px; }
+}
+</style>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans+Condensed:wght@400;500;600&display=swap">
+
+<div id="stage"></div>
+<div id="loading">Loading cell surface…</div>
+
+<section class="panel" id="info" aria-label="Viewer controls">
+  <div>
+    <h1>__HEADING__</h1>
+    <div class="sub">__SUBTITLE__</div>
+  </div>
+  <div class="row"><span class="label">View</span>
+    <button id="v-xy" data-view="xy">xy</button><button id="v-xz" data-view="xz">xz</button>
+    <button id="v-yz" data-view="yz">yz</button><button id="v-oblique" data-view="oblique">oblique</button>
+  </div>
+  <div class="row"><span class="label">Colour</span>
+    <button id="c-seg" aria-pressed="true">segments</button><button id="c-uni" aria-pressed="false">uniform</button>
+  </div>
+  <div class="row"><span class="label">Show</span>
+    <button id="t-skel" aria-pressed="false">skeleton</button>
+  </div>
+  <div id="pick" hidden>
+    <div><div class="k">Segment</div><div class="v" id="p-seg"></div></div>
+    <div><div class="k">Position, mag-1 voxels (x, y, z)</div><div class="v" id="p-pos"></div></div>
+    <div class="row"><button id="copy">Copy position</button><span id="copied" class="sub" hidden>Copied</span></div>
+  </div>
+  <div id="hint">Drag to rotate, right-drag to pan, scroll to zoom. Click the surface for its segment id and position.</div>
+</section>
+
+<div id="scale" aria-hidden="true"><div class="bar" id="scale-bar"></div><div id="scale-label"></div></div>
+<div id="foot">__FOOTER__</div>
+
+<script type="application/json" id="meta">__META__</script>
+<script type="text/plain" id="blob">__BLOB__</script>
+<script type="importmap">
+{ "imports": {
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
+  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+} }
+</script>
+<script type="module">
+import * as THREE from "three";
+import { TrackballControls } from "three/addons/controls/TrackballControls.js";
+
+const meta = JSON.parse(document.getElementById("meta").textContent);
+const VOX_NM = meta.voxel_nm;
+
+async function loadBlob() {
+  const b64 = document.getElementById("blob").textContent.trim();
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  const stream = new Blob([bytes]).stream().pipeThrough(new DecompressionStream("gzip"));
+  return new Response(stream).arrayBuffer();
+}
+
+const buf = await loadBlob();
+const A = meta.arrays;
+const view = (k, T) => new T(buf, A[k].offset, A[k].length);
+const idx = view("index", Uint32Array);
+const q = view("pos_q", Uint16Array);
+const lab = view("label", Uint16Array);
+const skXYZ = view("skel_xyz", Float32Array);
+const skEdges = view("skel_edges", Uint32Array);
+
+// dequantise positions (µm), centred on the bounding-box centre
+const lo = meta.bbox_um[0], hi = meta.bbox_um[1];
+const ctr = lo.map((v, i) => (v + hi[i]) / 2);
+const nv = q.length / 3;
+const pos = new Float32Array(q.length);
+for (let i = 0; i < nv; i++)
+  for (let a = 0; a < 3; a++)
+    pos[3 * i + a] = lo[a] + (q[3 * i + a] / 65535) * (hi[a] - lo[a]) - ctr[a];
+
+// per-segment colours (golden-ratio hues, as in the PNG renders' spirit)
+const nSeg = meta.segment_ids.length;
+const segCol = [];
+for (let s = 0; s < nSeg; s++) {
+  const c = new THREE.Color();
+  c.setHSL((s * 0.61803398875) % 1, 0.55 + 0.25 * ((s * 7) % 3) / 2, 0.55);
+  segCol.push(c);
+}
+const col = new Float32Array(q.length);
+for (let i = 0; i < nv; i++) { const c = segCol[lab[i]]; col[3 * i] = c.r; col[3 * i + 1] = c.g; col[3 * i + 2] = c.b; }
+
+const geo = new THREE.BufferGeometry();
+geo.setAttribute("position", new THREE.BufferAttribute(pos, 3));
+geo.setAttribute("color", new THREE.BufferAttribute(col, 3));
+geo.setIndex(new THREE.BufferAttribute(idx, 1));
+geo.computeVertexNormals();
+geo.computeBoundingSphere();
+
+const UNIFORM = new THREE.Color(0xc9ad7f);
+const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.0, side: THREE.DoubleSide });
+const mesh = new THREE.Mesh(geo, mat);
+
+// skeleton
+const skPos = new Float32Array(skEdges.length * 3);
+for (let e = 0; e < skEdges.length; e++)
+  for (let a = 0; a < 3; a++) skPos[3 * e + a] = skXYZ[3 * skEdges[e] + a] - ctr[a];
+const skGeo = new THREE.BufferGeometry();
+skGeo.setAttribute("position", new THREE.BufferAttribute(skPos, 3));
+const skel = new THREE.LineSegments(skGeo, new THREE.LineBasicMaterial({ color: 0xff5a5a, depthTest: false, transparent: true, opacity: 0.9 }));
+skel.renderOrder = 2;
+skel.visible = false;
+
+// scene
+const stage = document.getElementById("stage");
+const renderer = new THREE.WebGLRenderer({ antialias: true });
+renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2));
+renderer.setClearColor(0x15181c, 1);
+renderer.autoClear = false;
+stage.appendChild(renderer.domElement);
+
+const scene = new THREE.Scene();
+scene.add(mesh, skel);
+scene.add(new THREE.HemisphereLight(0xffffff, 0x404850, 1.1));
+const head = new THREE.DirectionalLight(0xffffff, 1.6);
+const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1e5, 1e5);
+cam.add(head); head.position.set(0.3, 0.5, 1);
+scene.add(cam);
+
+const marker = new THREE.Mesh(new THREE.SphereGeometry(1, 16, 12), new THREE.MeshBasicMaterial({ color: 0xe0b866, depthTest: false }));
+marker.renderOrder = 3; marker.visible = false; scene.add(marker);
+
+const controls = new TrackballControls(cam, renderer.domElement);
+controls.rotateSpeed = 3.0; controls.zoomSpeed = 1.6; controls.panSpeed = 0.9;
+controls.staticMoving = true;
+
+// axis triad in the lower-right corner
+const triScene = new THREE.Scene();
+const triCam = new THREE.OrthographicCamera(-1.6, 1.6, 1.6, -1.6, -10, 10);
+const AX = [["x", 0xe06c6c, [1, 0, 0]], ["y", 0x7cc27c, [0, 1, 0]], ["z", 0x6c9ce0, [0, 0, 1]]];
+for (const [name, color, d] of AX) {
+  const dir = new THREE.Vector3(...d);
+  triScene.add(new THREE.ArrowHelper(dir, new THREE.Vector3(), 1, color, 0.28, 0.16));
+  const cv = document.createElement("canvas"); cv.width = cv.height = 64;
+  const g = cv.getContext("2d"); g.fillStyle = "#" + color.toString(16).padStart(6, "0");
+  g.font = "600 44px IBM Plex Mono, monospace"; g.textAlign = "center"; g.textBaseline = "middle"; g.fillText(name, 32, 34);
+  const sp = new THREE.Sprite(new THREE.SpriteMaterial({ map: new THREE.CanvasTexture(cv), depthTest: false }));
+  sp.position.copy(dir.clone().multiplyScalar(1.38)); sp.scale.set(0.45, 0.45, 1); triScene.add(sp);
+}
+
+// views: direction the camera looks along, and screen-up (WebKnossos: y points down in xy)
+const VIEWS = {
+  xy: { dir: [0, 0, 1], up: [0, -1, 0] },
+  xz: { dir: [0, 1, 0], up: [0, 0, -1] },
+  yz: { dir: [1, 0, 0], up: [0, 0, -1] },
+  oblique: { dir: [1, 0.6, 0.8], up: [0, 0, -1] },
+};
+const radius = geo.boundingSphere.radius;
+
+function setView(name) {
+  const v = VIEWS[name];
+  const d = new THREE.Vector3(...v.dir).normalize();
+  const up = new THREE.Vector3(...v.up);
+  cam.position.copy(d.clone().multiplyScalar(-2 * radius));
+  cam.up.copy(up);
+  cam.lookAt(0, 0, 0);
+  controls.target.set(0, 0, 0);
+  // fit the projected extent
+  cam.updateMatrixWorld();
+  const inv = cam.matrixWorldInverse;
+  const box = new THREE.Box3();
+  const p = new THREE.Vector3();
+  for (let i = 0; i < nv; i += 7) { p.fromArray(pos, 3 * i).applyMatrix4(inv); box.expandByPoint(p); }
+  const w = box.max.x - box.min.x, h = box.max.y - box.min.y;
+  const aspect = stage.clientWidth / stage.clientHeight;
+  const half = 0.54 * Math.max(h, w / aspect);
+  const cx = (box.max.x + box.min.x) / 2, cy = (box.max.y + box.min.y) / 2;
+  const right = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 0);
+  const upv = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
+  const shift = right.multiplyScalar(cx).add(upv.multiplyScalar(cy));
+  cam.position.add(shift); controls.target.add(shift);
+  cam.zoom = 1;
+  baseHalf = half;
+  resize();
+  for (const b of document.querySelectorAll("[data-view]")) b.setAttribute("aria-pressed", String(b.dataset.view === name));
+}
+
+let baseHalf = radius;
+function resize() {
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setSize(w, h, false);
+  const a = w / h;
+  cam.left = -baseHalf * a; cam.right = baseHalf * a; cam.top = baseHalf; cam.bottom = -baseHalf;
+  cam.updateProjectionMatrix();
+  controls.handleResize();
+}
+window.addEventListener("resize", resize);
+
+// scale bar
+const NICE = [0.5, 1, 2, 5, 10, 20, 50, 100, 200];
+const scaleBar = document.getElementById("scale-bar"), scaleLabel = document.getElementById("scale-label");
+function updateScale() {
+  const umPerPx = (cam.top - cam.bottom) / cam.zoom / stage.clientHeight;
+  let best = NICE[0];
+  for (const n of NICE) if (n / umPerPx <= 160) best = n;
+  scaleBar.style.width = (best / umPerPx).toFixed(1) + "px";
+  scaleLabel.textContent = best + " µm";
+  marker.scale.setScalar(5 * umPerPx);
+}
+
+// picking
+const ray = new THREE.Raycaster();
+const ndc = new THREE.Vector2();
+let downAt = null;
+renderer.domElement.addEventListener("pointerdown", (e) => { downAt = [e.clientX, e.clientY]; });
+renderer.domElement.addEventListener("pointerup", (e) => {
+  if (!downAt || Math.hypot(e.clientX - downAt[0], e.clientY - downAt[1]) > 4 || e.button !== 0) return;
+  const r = renderer.domElement.getBoundingClientRect();
+  ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+  ray.setFromCamera(ndc, cam);
+  const hit = ray.intersectObject(mesh, false)[0];
+  if (!hit) return;
+  const s = lab[idx[3 * hit.faceIndex]];
+  const um = hit.point.toArray().map((v, i) => v + ctr[i]);
+  const vox = um.map((v, i) => Math.round((v * 1000) / VOX_NM[i]));
+  document.getElementById("p-seg").textContent = meta.segment_ids[s];
+  document.getElementById("p-pos").textContent = vox.join(", ");
+  document.getElementById("pick").hidden = false;
+  document.getElementById("copied").hidden = true;
+  marker.position.copy(hit.point); marker.visible = true;
+});
+document.getElementById("copy").addEventListener("click", () => {
+  const t = document.getElementById("p-pos").textContent;
+  const done = () => { document.getElementById("copied").hidden = false; };
+  if (navigator.clipboard) navigator.clipboard.writeText(t).then(done, () => selectPos());
+  else selectPos();
+});
+function selectPos() {
+  const r = document.createRange(); r.selectNodeContents(document.getElementById("p-pos"));
+  const s = window.getSelection(); s.removeAllRanges(); s.addRange(r);
+}
+
+// controls
+for (const b of document.querySelectorAll("[data-view]")) b.addEventListener("click", () => setView(b.dataset.view));
+const cSeg = document.getElementById("c-seg"), cUni = document.getElementById("c-uni");
+function setColour(seg) {
+  mat.vertexColors = seg; mat.color.set(seg ? 0xffffff : UNIFORM); mat.needsUpdate = true;
+  cSeg.setAttribute("aria-pressed", String(seg)); cUni.setAttribute("aria-pressed", String(!seg));
+}
+cSeg.addEventListener("click", () => setColour(true));
+cUni.addEventListener("click", () => setColour(false));
+const tSkel = document.getElementById("t-skel");
+tSkel.addEventListener("click", () => { skel.visible = !skel.visible; tSkel.setAttribute("aria-pressed", String(skel.visible)); });
+
+setView("oblique");
+document.getElementById("loading").hidden = true;
+
+const v4 = new THREE.Vector4();
+function frame() {
+  requestAnimationFrame(frame);
+  controls.update();
+  updateScale();
+  const w = stage.clientWidth, h = stage.clientHeight;
+  renderer.setViewport(0, 0, w, h); renderer.setScissorTest(false);
+  renderer.clear();
+  renderer.render(scene, cam);
+  const s = Math.min(110, Math.round(Math.min(w, h) * 0.22));
+  renderer.setScissorTest(true);
+  renderer.setScissor(w - s - 8, 8, s, s); renderer.setViewport(w - s - 8, 8, s, s);
+  triCam.position.set(0, 0, 0); triCam.quaternion.copy(cam.quaternion);
+  triCam.translateZ(5); triCam.updateMatrixWorld();
+  renderer.clearDepth();
+  renderer.render(triScene, triCam);
+}
+frame();
+</script>
