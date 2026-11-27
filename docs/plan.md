@@ -74,7 +74,7 @@ Status: todo / working / done. Package code in `src/mito_cell_vis/`, entry point
 | 0 | Environment, package layout, headless rendering | done | `src/scripts/setup_env.sh` | See "Stage 0" below. |
 | 1 | Load skeletons; map tree nodes to `mutex_watershed_1_1_1` segment IDs | done (single-tree) | `src/scripts/cell_segments.py` | `mito_cell_vis.skeletons`. Rule in Section 4. GC5521: 142 of 977 nodes on id 0 (boundary voxels, all snapped); comment ids agree with the voxel lookup at 693 of 715 nodes, the 22 others are neighbouring ids. Since 2026-11-27 only the node ids are used: **675 segments** (comment-only ids listed in `comment_only_segments.csv`; old 697-segment outputs in `outputs/GC5521/v1_nodes_plus_comments/`). Multi-tree merger rule still open. |
 | 2 | Cell geometry: meshes per cell | working | `src/scripts/cell_segments.py`, `src/scripts/cell_cleanup.py` | From the meshfile, per segment, combined per tree (`outputs/<nml>/<tree>_segments*.vtp` in µm + `_segment_id_lut*.npy`). The segmentation is blockwise (512³ mag-1 voxels): large objects are cut at block faces. `cell_cleanup.py`: block-face check (`qc.py`), `--exclude` ids, soma fill (`fill.py`). See "Stage 2" below. |
-| 3 | Mitochondria per cell | todo | – | Per-cell export from the user's NMLs, run on this node. See "Stage 3" below. |
+| 3 | Mitochondria per cell | done (GC5521) | `mito_boxes.py`, `predict_boxes.py` (organelles), `mito_instances.py`, `mito_assemble.py`, `mito_meshes.py` | Per-cell export from the user's NMLs, run on this node. See "Stage 3" below. |
 | 4 | Layer context | todo | – | Layer boundary surfaces or a coloured EM slice behind the cells, from v4. |
 | 5 | Rendering: stills, then movies or interactive views | working | – | PyVista/VTK offscreen (OSMesa). Claude can look at rendered PNGs itself. WebKnossos views need user screenshots. |
 
@@ -138,7 +138,22 @@ run on this node.
    uncertain voxels reported, not excluded); **in the cell** if ≥ 50 % of the mito's voxels lie on the cell's
    segments or ≥ 60 % of its shell's non-boundary voxels do. `write`: WebKnossos dataset with layers `mito` and
    `mito_<cell>`, mags 1 to 16-16-8, plus a viewing copy linking the EM on GPFS.
-5. Mito meshes and renders, mitos in the HTML viewer.
+5. Mito meshes (`src/scripts/mito_meshes.py`): per in-cell mito, crop of `mito_<cell>`, Gaussian-smoothed mask,
+   marching cubes, 80 % decimation; renders with the see-through cell; mitos added to the HTML viewer
+   (`cell_web_viewer.py --mitos`).
+
+**GC5521 run (2026-11-27, `/data/outputs/2026-11-27-mcv-mito-GC5521`):** 68 boxes, 11.6 G voxels. Inference
+272 jobs on 32 MIG slices, 614 s, none failed. Watershed with 24 processes alongside the inference: finished
+123 s after the last prediction (2,565 CPU-s in total, ≤ 17 GB per process). Stats 29 s (32 processes),
+merge 1 s, dataset write 37 s (32 processes). Storage: `work/pred` 186 GB (float32, 4 models), `work/inst`
+70 GB (means + labels); dataset 121 MB.
+Result: 31,345 pieces, 1,771 face pairs, 29,583 objects; 3,071 below 50 voxels, 2,320 below 10 % IPL;
+**24,192 mitos kept, 2,761 in GC5521 (178.8 µm³)**. The cell assignment is bimodal: in-cell mitos lie
+entirely on the cell's segments (`mutex_watershed_1_1_1` includes mitos in the neurite segments), the others
+not at all; the shell criterion adds none. 49 in-cell mitos have 10–50 % of their voxels in the IPL.
+**Soma caveat:** the soma is in the GCL, but its IPL-side part lies inside the region; 857 objects within ~6 µm
+of the soma centre, median 0.010 µm³ (dendrite mitos: 0.074 µm³), probably fragmentation or false positives
+in soma cytoplasm, where the model was never trained. Objects at the region boundary are truncated there.
 
 **Timing test (2026-11-27, somagpu096, 2 boxes of the 697-segment box set, `/data/outputs/2026-11-27-mcv-mito-GC5521-timing`):**
 
@@ -180,6 +195,8 @@ One row per approach. Record the packages and versions used.
 | 2026-11-26 | As above + soma fill (scipy 1.17.1 EDT morphology, scikit-image 0.26.0 marching cubes) and soma close-ups (`clip_box`) | GC5521 soma, before / filled / filled without the 4 suspected mergers | Excluding the suspects removes the box-shaped pieces; the fill shows through the surface unless kept 0.3 µm inside. Close-ups 5 µm scale bar. | `outputs/GC5521/*_filled*.png`, `*_soma_*.png` |
 | 2026-11-27 | As above, node-only segment set (675 segments) + soma fill | GC5521 | No box-shaped neighbour pieces left; dendrites and axon continuous at full-cell scale. | `outputs/GC5521/*_nodeonly.png` |
 | 2026-11-27 | Interactive HTML page: three.js 0.160.0 (jsDelivr, ES modules), orthographic camera + TrackballControls; meshes decimated per segment with VTK quadric decimation (pyvista 0.49.3), uint16-quantised, gzip + base64 inline, decoded with `DecompressionStream` | GC5521, 675 segments, 2.03 M → 0.50 M faces | 4.1 MB self-contained page (needs internet for three.js). Segment / uniform colours, skeleton overlay, xy/xz/yz/oblique presets, scale bar, axis triad, click → segment id + mag-1 position. Built in ~10 s. Not checked in a browser by Claude (no headless browser on the node); JS syntax checked with node. | `outputs/GC5521/GC5521_surface.html` (`src/scripts/cell_web_viewer.py`) |
+| 2026-11-27 | Mitos + see-through cell: scikit-image 0.26.0 marching cubes of Gaussian-smoothed masks (mag 1), VTK quadric decimation 80 %; PyVista 0.49.3 / vtk-osmesa 9.3.1, cell opacity 0.22 | GC5521, 2,761 mitos (4.2 M faces), full cell and dendrite close-up | **Depth peeling with vtk-osmesa drops translucent geometry entirely** (0 pixels): render without it (opaque first, VTK default ordering). Renders ~30 s. | `outputs/GC5521/mito/GC5521_mitos_*.png` (`src/scripts/mito_meshes.py`) |
+| 2026-11-27 | HTML viewer with mitos (`cell_web_viewer.py --mitos`), mitos decimated further (85 %) | GC5521: cell 0.50 M + mitos 0.63 M faces | 9.4 MB page; cell solid / see-through / hidden, mitos toggle, click → mito id (layer `mito_GC5521`), volume, position. JS syntax checked with node; not opened in a browser by Claude. | `outputs/GC5521/GC5521_cell_mitos.html` |
 
 ## 6. Open questions
 

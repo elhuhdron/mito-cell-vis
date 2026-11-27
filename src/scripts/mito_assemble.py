@@ -174,7 +174,8 @@ def _write_one(args):
         lay = ds.get_layer(layer)
         for f in MAGS:
             lay.get_mag(wk.Mag(f)).write(np.ascontiguousarray(buf[::f[0], ::f[1], ::f[2]]),
-                                         absolute_offset=tuple(int(v) for v in offset))
+                                         absolute_offset=tuple(int(v) for v in offset),
+                                         allow_unaligned=True)  # safe: one box (one writer) per shard
     return name
 
 

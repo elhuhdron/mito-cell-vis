@@ -1,7 +1,7 @@
 """Meshes of a cell's mitos from the per-cell mito dataset (mito_assemble.py write), and renders with the cell.
 
 Per mito with in_cell (objects.csv): crop of layer `mito_<cell>` (mag 1, read-only) around its bounding box,
-Gaussian-smoothed mask (sigma 1, 1, 0.5 voxels), marching cubes at 0.5, vertices in nm. Writes to <cell dir>/mito/:
+Gaussian-smoothed mask (sigma 1, 1, 0.5 voxels), marching cubes at 0.5 (vertices in nm), decimated by 80 %. Writes to <cell dir>/mito/:
   mitos_<cell>.vtp    µm, cell data `label` (1..n) + mitos_<cell>_lut.npy (label -> mito id in the dataset)
   renders             cell (translucent, from <cell dir>/<tree>_segments_<tag>.vtp) + mitos, xy / xz / oblique
                       and a soma-free dendrite close-up
@@ -31,6 +31,8 @@ from mito_cell_vis.meshfile import Mesh
 from mito_cell_vis.render import VIEWS, _add_scale_bar, _frame, combine_meshes, label_colors
 
 PAD = 3
+DECIMATE = 0.8
+VOX_UM = np.asarray(paths.VOXEL_SIZE_XYZ_NM, float) / 1000
 
 
 def mito_mesh(layer, row) -> Mesh | None:
@@ -44,9 +46,13 @@ def mito_mesh(layer, row) -> Mesh | None:
     f = ndi.gaussian_filter(np.pad(m, 1), sigma=(1.0, 1.0, 0.5))
     if f.max() < 0.5:  # very thin object: fall back to the raw mask
         f = np.pad(m, 1)
-    v, faces, _, _ = marching_cubes(f, 0.5)
-    vox = v - 1 + lo
-    return Mesh(np.uint64(row.id), vox * np.asarray(paths.VOXEL_SIZE_XYZ_NM, float), faces.astype(np.int64))
+    v, faces, _, _ = marching_cubes(f, 0.5, spacing=tuple(paths.VOXEL_SIZE_XYZ_NM))
+    v = v + (lo - 1) * np.asarray(paths.VOXEL_SIZE_XYZ_NM, float)  # nm
+    if len(faces) > 200:  # marching cubes at mag 1 is far denser than needed: keep ~20 % of the faces
+        d = pv.PolyData(v, np.c_[np.full(len(faces), 3), faces].ravel()).decimate(DECIMATE)
+        if d.n_cells:
+            v, faces = np.asarray(d.points), d.faces.reshape(-1, 4)[:, 1:]
+    return Mesh(np.uint64(row.id), v, faces.astype(np.int64))
 
 
 def main():
@@ -75,22 +81,28 @@ def main():
     (tree_vtp,) = [p for p in a.dir.glob(f"*_segments_{a.tag}.vtp")]
     cell = pv.read(tree_vtp).decimate(0.7)
     cols = label_colors(len(lut), seed=3)
-    mito_rgb = (np.asarray(cols)[np.asarray(poly.cell_data["label"])] * 255).astype(np.uint8)
-    poly.cell_data["rgb"] = mito_rgb
+    rpoly = poly
+    rpoly.cell_data["rgb"] = (np.asarray(cols)[np.asarray(rpoly.cell_data["label"])] * 255).astype(np.uint8)
     win = (2400, 1800)
     for name in ("xy", "xz", "oblique"):
         for crop in (None, "dendrites"):
             pl = pv.Plotter(off_screen=True, window_size=win)
             pl.set_background("white")
             c = cell
-            if crop:  # the mitos' extent (IPL dendrites), soma and axon outside are clipped away
-                b = poly.bounds
-                c = cell.clip_box([b[0] - 2, b[1] + 2, b[2] - 2, b[3] + 2, b[4] - 2, b[5] + 2],
-                                  invert=False).extract_surface(algorithm="dataset_surface")
-            pl.add_mesh(c, color=(0.75, 0.72, 0.65), opacity=0.18)
-            pl.add_mesh(poly, scalars="rgb", rgb=True, smooth_shading=True)
-            pl.enable_depth_peeling(6)
-            _frame(pl, np.asarray((poly if crop else c).points), VIEWS[name], win, parallel=True)
+            m = rpoly
+            if crop:  # the bulk of the mitos (dendritic arbor): 2nd-98th percentile of mito centres + 3 µm
+                cen = np.array([[r.com_x, r.com_y, r.com_z] for r in objs.itertuples()]) * VOX_UM
+                lo_c, hi_c = np.percentile(cen, 2, 0) - 3, np.percentile(cen, 98, 0) + 3
+                box = [lo_c[0], hi_c[0], lo_c[1], hi_c[1], lo_c[2], hi_c[2]]
+                c = cell.clip_box(box, invert=False).extract_surface(algorithm="dataset_surface")
+                keep_ids = objs.id.values[np.all((cen >= lo_c) & (cen <= hi_c), 1)]
+                keep_lab = np.flatnonzero(np.isin(lut, keep_ids.astype(np.uint64)))
+                m = rpoly.extract_cells(np.flatnonzero(np.isin(rpoly.cell_data["label"], keep_lab))).extract_surface(
+                    algorithm="dataset_surface")
+            pl.add_mesh(c, color=(0.42, 0.45, 0.52), opacity=0.22)
+            pl.add_mesh(m, scalars="rgb", rgb=True, smooth_shading=True)
+            # no depth peeling: with vtk-osmesa it drops translucent geometry entirely
+            _frame(pl, np.asarray(c.points), VIEWS[name], win, parallel=True)
             _add_scale_bar(pl, 10 if crop else 50, win)
             pl.add_text(f"{a.cell}: {len(meshes)} mitos in the cell ({name}{', ' + crop if crop else ''})",
                         font_size=12, color="black")
