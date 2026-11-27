@@ -63,7 +63,7 @@ Named `YYYY-MM-DD-mcv-<description>` (`mito_cell_vis.paths.new_output_dir`).
 | Directory | Contents |
 |---|---|
 | `2026-11-27-mcv-mito-GC5521` | Per-cell mito export of GC5521 (675-segment set, IPL boxes): `work/` (pred, inst, stats, merge, logs), `objects.csv`, dataset `GC5521_mito`, viewing copy `GC5521_mito_view` (GPFS EM link). |
-| `2026-11-27-mcv-mito-GC5521-timing` | Timing test for the per-cell mito export (stage 3): `pred/se2_s{1..4}/<box>.npy` for 2 boxes of the first (697-segment) box set, `inst/` watershed results, logs. Test data only; can be deleted after the full run. |
+| `2026-11-27-mcv-mito-GC5521-timing` | Timing test (stage 3). **Deleted 2026-11-27** (user). |
 
 ## 3. Pipeline stages
 
@@ -159,8 +159,8 @@ voxels lie in the soma mask of the soma fill (`outputs/<cell>/soma_mask_<tag>.np
 2.5 µm, so dendrite trunks are not soma; `mito_assemble.py merge --soma-frac`). GC5521: 1,099 dropped (22.1 µm³,
 all in the cell); **23,093 kept, 1,662 in GC5521 (156.7 µm³, median 0.060 µm³)**; 38 in-cell mitos touch the soma
 mask with < 50 %. v1 outputs kept: `GC5521_mito_v1`, `GC5521_mito_v1_view`, `objects_v1.csv`, `work/stats_v1`,
-`work/merge_v1`, renders in `outputs/GC5521/mito/v1/`. Intermediate files (`work/pred`, `work/inst`) kept until
-the user decides (2026-11-27).
+`work/merge_v1`, renders in `outputs/GC5521/mito/v1/`. Intermediate files (`work/pred`, `work/inst`, 239 GB) deleted
+2026-11-27 (user).
 
 **Timing test (2026-11-27, somagpu096, 2 boxes of the 697-segment box set, `/data/outputs/2026-11-27-mcv-mito-GC5521-timing`):**
 
@@ -173,6 +173,24 @@ Inference ≈ 19 s fixed per job + windows / 190 it/s, windows ≈ ∏(size / [4
 68 boxes (11.6 G voxels): 272 inference jobs = 282 slice-min, **≈ 9 min on 32 slices**; watershed ≤ 58 CPU-min
 (rate of the big box), ≈ 4 min with 16 in parallel (≤ 17 GB each). Full run ≈ 15 min including I/O: fits the
 30-min limit on this node. Outside the IPL the model is not validated (Section 6).
+
+### Final per-cell procedure (user, 2026-11-27)
+
+Accepted by the user after GC5521 ("everything looks great"). Run every new cell **exactly** this way with
+`src/scripts/process_cell.sh <cell>` (NML `outputs/annotations/<cell>.nml`, one tree), step by step or all at once:
+
+| Step | What | Settings |
+|---|---|---|
+| `segments` | `cell_segments.py`: segment id at each node; id-0 nodes snapped to the nearest non-zero voxel within ±(4, 4, 1); comment ids reported only | node-only rule (Section 4) |
+| `cleanup` | `cell_cleanup.py --tag nodeonly`: block-face check (report > 5 µm² for the user), soma fill, soma mask, renders | closing 0.5 µm, opening 2.5 µm, interior ≥ 70 %, box ±16 µm |
+| `boxes` | `mito_boxes.py --layers IPL` | region = cell ⊕ 1 µm ∩ IPL ⊕ 2 µm (v4, 16-16-8 grid); one box per 1024³ shard |
+| `infer` | organelles `predict_boxes.py` (v11 se2 s1–s4, all 32 MIG slices, largest boxes first) + `mito_instances.py --watch --workers 24` | mean of 4, masked to region, `lt_ws_geo` (floor 0.54, peak 0.6, min_distance 3,3,1, spacing 128, geo_dist 2048, geo_factor 1.2), piece_min_size 10; aborts if projected inference > 25 min |
+| `assemble` | `mito_assemble.py` stats (32 procs) → merge → write | face contact ≥ 50 %; keep ≥ 50 voxels, ≥ 10 % in IPL, < 50 % in the soma mask; in cell if ≥ 50 % on cell segments (incl. soma-fill ids) or shell ≥ 60 %; dataset `<cell>_mito` (layers `mito`, `mito_<cell>`) + `<cell>_mito_view` (GPFS EM) |
+| `render` | `mito_meshes.py` (renders) + `cell_web_viewer.py` twice | pages `outputs/<cell>/<cell>_surface.html` and `<cell>_cell_mitos.html`, published as private artifacts |
+| `cleanup_tmp` | delete `work/pred` and `work/inst` | only after the user has checked the results |
+
+Claude checks the renders (PNG) and the block-face report before reporting. Run directory:
+`/data/outputs/<date>-mcv-mito-<cell>`, recorded in `outputs/<cell>/mito/run_dir.txt` and in Section 2.
 
 ## 4. Decisions
 
