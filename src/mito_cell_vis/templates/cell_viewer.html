@@ -75,15 +75,18 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
   <div class="row"><span class="label">Colour</span>
     <button id="c-seg" aria-pressed="true">segments</button><button id="c-uni" aria-pressed="false">uniform</button>
   </div>
+  <div class="row" id="cell-row" hidden><span class="label">Cell</span>
+    <button id="m-solid" data-cellmode="solid">solid</button><button id="m-glass" data-cellmode="glass">see-through</button><button id="m-hide" data-cellmode="hidden">hidden</button>
+  </div>
   <div class="row"><span class="label">Show</span>
-    <button id="t-skel" aria-pressed="false">skeleton</button>
+    <button id="t-skel" aria-pressed="false">skeleton</button><button id="t-mito" aria-pressed="true" hidden>mitochondria</button>
   </div>
   <div id="pick" hidden>
-    <div><div class="k">Segment</div><div class="v" id="p-seg"></div></div>
+    <div><div class="k" id="p-kind">Segment</div><div class="v" id="p-seg"></div></div>
     <div><div class="k">Position, mag-1 voxels (x, y, z)</div><div class="v" id="p-pos"></div></div>
     <div class="row"><button id="copy">Copy position</button><span id="copied" class="sub" hidden>Copied</span></div>
   </div>
-  <div id="hint">Drag to rotate, right-drag to pan, scroll to zoom. Click the surface for its segment id and position.</div>
+  <div id="hint">Drag to rotate, right-drag to pan, scroll to zoom. Click the surface for its id and position.</div>
 </section>
 
 <div id="scale" aria-hidden="true"><div class="bar" id="scale-bar"></div><div id="scale-label"></div></div>
@@ -121,6 +124,7 @@ const q = view("pos_q", Uint16Array);
 const lab = view("label", Uint16Array);
 const skXYZ = view("skel_xyz", Float32Array);
 const skEdges = view("skel_edges", Uint32Array);
+const hasMito = "m_index" in A;
 
 // dequantise positions (µm), centred on the bounding-box centre
 const lo = meta.bbox_um[0], hi = meta.bbox_um[1];
@@ -153,6 +157,29 @@ const UNIFORM = new THREE.Color(0xc9ad7f);
 const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.75, metalness: 0.0, side: THREE.DoubleSide });
 const mesh = new THREE.Mesh(geo, mat);
 
+// mitochondria (optional): own colours, same quantisation box
+let mitoMesh = null, mIdx = null, mLab = null;
+if (hasMito) {
+  mIdx = view("m_index", Uint32Array);
+  const mq = view("m_pos_q", Uint16Array);
+  mLab = view("m_label", Uint16Array);
+  const mpos = new Float32Array(mq.length), mcol = new Float32Array(mq.length);
+  const c = new THREE.Color();
+  for (let i = 0; i < mq.length / 3; i++) {
+    for (let a = 0; a < 3; a++) mpos[3 * i + a] = lo[a] + (mq[3 * i + a] / 65535) * (hi[a] - lo[a]) - ctr[a];
+    c.setHSL((0.93 + ((mLab[i] * 0.61803398875) % 1) * 0.22) % 1, 0.85, 0.52);  // magenta to orange
+    mcol[3 * i] = c.r; mcol[3 * i + 1] = c.g; mcol[3 * i + 2] = c.b;
+  }
+  const mg = new THREE.BufferGeometry();
+  mg.setAttribute("position", new THREE.BufferAttribute(mpos, 3));
+  mg.setAttribute("color", new THREE.BufferAttribute(mcol, 3));
+  mg.setIndex(new THREE.BufferAttribute(mIdx, 1));
+  mg.computeVertexNormals();
+  mitoMesh = new THREE.Mesh(mg, new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.5 }));
+  mitoMesh.renderOrder = 0;
+}
+mesh.renderOrder = 1;
+
 // skeleton
 const skPos = new Float32Array(skEdges.length * 3);
 for (let e = 0; e < skEdges.length; e++)
@@ -173,6 +200,7 @@ stage.appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
 scene.add(mesh, skel);
+if (mitoMesh) scene.add(mitoMesh);
 scene.add(new THREE.HemisphereLight(0xffffff, 0x404850, 1.1));
 const head = new THREE.DirectionalLight(0xffffff, 1.6);
 const cam = new THREE.OrthographicCamera(-1, 1, 1, -1, -1e5, 1e5);
@@ -270,12 +298,22 @@ renderer.domElement.addEventListener("pointerup", (e) => {
   const r = renderer.domElement.getBoundingClientRect();
   ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
   ray.setFromCamera(ndc, cam);
-  const hit = ray.intersectObject(mesh, false)[0];
+  // mitochondria first when the cell is see-through or hidden
+  let hit = null, isMito = false;
+  if (mitoMesh && mitoMesh.visible && cellMode !== "solid") { hit = ray.intersectObject(mitoMesh, false)[0]; isMito = !!hit; }
+  if (!hit && mesh.visible) hit = ray.intersectObject(mesh, false)[0];
+  if (!hit && mitoMesh && mitoMesh.visible) { hit = ray.intersectObject(mitoMesh, false)[0]; isMito = !!hit; }
   if (!hit) return;
-  const s = lab[idx[3 * hit.faceIndex]];
   const um = hit.point.toArray().map((v, i) => v + ctr[i]);
   const vox = um.map((v, i) => Math.round((v * 1000) / VOX_NM[i]));
-  document.getElementById("p-seg").textContent = meta.segment_ids[s];
+  if (isMito) {
+    const m = mLab[mIdx[3 * hit.faceIndex]];
+    document.getElementById("p-kind").textContent = "Mitochondrion (id in layer mito_" + meta.cell + ")";
+    document.getElementById("p-seg").textContent = meta.mito_ids[m] + "  ·  " + meta.mito_volume_um3[m].toFixed(3) + " µm³";
+  } else {
+    document.getElementById("p-kind").textContent = "Segment (" + meta.seg_layer + ")";
+    document.getElementById("p-seg").textContent = meta.segment_ids[lab[idx[3 * hit.faceIndex]]];
+  }
   document.getElementById("p-pos").textContent = vox.join(", ");
   document.getElementById("pick").hidden = false;
   document.getElementById("copied").hidden = true;
@@ -303,6 +341,24 @@ cSeg.addEventListener("click", () => setColour(true));
 cUni.addEventListener("click", () => setColour(false));
 const tSkel = document.getElementById("t-skel");
 tSkel.addEventListener("click", () => { skel.visible = !skel.visible; tSkel.setAttribute("aria-pressed", String(skel.visible)); });
+
+let cellMode = "solid";
+function setCellMode(mode) {
+  cellMode = mode;
+  mesh.visible = mode !== "hidden";
+  const glass = mode === "glass";
+  mat.transparent = glass; mat.opacity = glass ? 0.16 : 1; mat.depthWrite = !glass; mat.needsUpdate = true;
+  for (const b of document.querySelectorAll("[data-cellmode]")) b.setAttribute("aria-pressed", String(b.dataset.cellmode === mode));
+}
+for (const b of document.querySelectorAll("[data-cellmode]")) b.addEventListener("click", () => setCellMode(b.dataset.cellmode));
+if (hasMito) {
+  document.getElementById("cell-row").hidden = false;
+  const tMito = document.getElementById("t-mito");
+  tMito.hidden = false;
+  tMito.addEventListener("click", () => { mitoMesh.visible = !mitoMesh.visible; tMito.setAttribute("aria-pressed", String(mitoMesh.visible)); });
+  setCellMode("glass");
+  setColour(false);
+}
 
 setView("oblique");
 document.getElementById("loading").hidden = true;

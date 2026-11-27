@@ -62,6 +62,7 @@ Named `YYYY-MM-DD-mcv-<description>` (`mito_cell_vis.paths.new_output_dir`).
 
 | Directory | Contents |
 |---|---|
+| `2026-11-27-mcv-mito-GC5521` | Per-cell mito export of GC5521 (675-segment set, IPL boxes): `work/` (pred, inst, stats, merge, logs), `objects.csv`, dataset `GC5521_mito`, viewing copy `GC5521_mito_view` (GPFS EM link). |
 | `2026-11-27-mcv-mito-GC5521-timing` | Timing test for the per-cell mito export (stage 3): `pred/se2_s{1..4}/<box>.npy` for 2 boxes of the first (697-segment) box set, `inst/` watershed results, logs. Test data only; can be deleted after the full run. |
 
 ## 3. Pipeline stages
@@ -128,10 +129,16 @@ run on this node.
 3. **Mean + watershed** (`src/scripts/mito_instances.py`, cnedl venv): mean of the 4 models, set to 0 outside the
    region, `instance_methods.segment("lt_ws_geo", …)` with the `mito_model.md` settings, piece_min_size 10;
    writes `<box>_mean.npy` (float16) and `<box>_labels.npy` (uint32, **x y z**) per box.
-4. Todo: merge objects cut by box faces (as `ipl_export.py`), final 50-voxel threshold, keep objects with
-   ≥ 50 % of voxels in the IPL (v4; uncertain voxels counted and reported, not excluded), assign mitos to the
-   cell by overlap / shell around its segments, write the WebKnossos dataset
-   `/data/outputs/YYYY-MM-DD-mcv-mito-<cell>`, renders.
+   `--watch --workers 24`: runs next to the inference and starts each box when its 4 predictions exist.
+4. **Assemble** (`src/scripts/mito_assemble.py`, `mito_cell_vis.mito_objects`, project venv):
+   `stats` per box in parallel (32 processes): voxels, IPL / uncertain voxels (region grid), overlap with the cell's
+   segments (675 + soma-fill ids) and a shell of 3 × 3 × 1 voxels around each object; `merge`: union across
+   touching box faces (contact ≥ 50 % of the smaller cross-section), then **keep mitos with ≥ 50 voxels and
+   ≥ 10 % of their voxels in the IPL** (user, 2026-11-27; the rule applies to mitos only, the cell is kept whole;
+   uncertain voxels reported, not excluded); **in the cell** if ≥ 50 % of the mito's voxels lie on the cell's
+   segments or ≥ 60 % of its shell's non-boundary voxels do. `write`: WebKnossos dataset with layers `mito` and
+   `mito_<cell>`, mags 1 to 16-16-8, plus a viewing copy linking the EM on GPFS.
+5. Mito meshes and renders, mitos in the HTML viewer.
 
 **Timing test (2026-11-27, somagpu096, 2 boxes of the 697-segment box set, `/data/outputs/2026-11-27-mcv-mito-GC5521-timing`):**
 
@@ -148,7 +155,7 @@ Inference ≈ 19 s fixed per job + windows / 190 it/s, windows ≈ ∏(size / [4
 ## 4. Decisions
 
 - 2026-11-26 (user): soma holes are filled by adding interior segments; a 3D voxel fill is also acceptable.
-- 2026-11-27 (user): mito export restricted to the IPL using retinal layers v4 (region and object rule in stage 3); storage for tight boxes is acceptable.
+- 2026-11-27 (user): mito export restricted to the IPL using retinal layers v4 (region and object rule in stage 3); storage for tight boxes is acceptable. Object rule: a mito is kept if ≥ 10 % of its voxels are in the IPL (user, changed from 50 %); this applies to mitos only, the cell is always shown whole.
 - 2026-11-27 (user): segments of a tree = the id at each node only. The `RAG manual:`/`RAG root: seg=` comment ids come from a supervoxel-merging script that may be buggy (all 22 disagreeing ids in GC5521 name neighbouring segments, incl. 4 block-cut neighbour pieces); they are reported, not used (`cell_segments.py --add-comment-ids` restores the old rule). Nodes on id 0 take the nearest non-zero voxel within ±(4, 4, 1) voxels, preferring ids already hit by the tree. Replaces the 2026-11-26 rule (node ids ∪ comment ids).
 - 2026-11-26: mitos are exported per cell in this repo, not by the whole-IPL export (boxes refined 2026-11-27, stage 3).
 - 2026-11-26: mito model is v11 se2 (4-seed mean) as in `mito_model.md`. The `ign_s*` models are not used (not fully tested).

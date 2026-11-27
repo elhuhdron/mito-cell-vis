@@ -5,7 +5,11 @@ Runs in the cne-dl venv (label-tools), importing organelles' instance_methods.se
   PYTHONDONTWRITEBYTECODE=1 \\
   PYTHONPATH=$HOME/gits/organelles/src/scripts:$HOME/gits/organelles/src/organelles:$HOME/gits/pvw-scripts/label-tools/objects \\
   ~/venvs/cnedl/bin/python src/scripts/mito_instances.py --pred <dir with se2_s*/<box>.npy> --boxes-json <boxes.json> \\
-      --region outputs/GC5521/mito/region_IPL.npz --out <dir> [--box <name> ...]
+      --region outputs/GC5521/mito/region_IPL.npz --out <dir> [--box <name> ...] [--watch --workers 24]
+
+--watch: run alongside predict_boxes.py. Each box is processed (in a pool of --workers processes) as soon as all
+its model predictions exist; stops when every box is done, or when predict_record.json appears in --pred (the
+inference is finished) and nothing else can start.
 
 (PYTHONDONTWRITEBYTECODE keeps __pycache__ out of the organelles checkout.)
 
@@ -60,39 +64,74 @@ def main():
     ap.add_argument("--box", nargs="*")
     ap.add_argument("--models", nargs="+", default=["se2_s1", "se2_s2", "se2_s3", "se2_s4"])
     ap.add_argument("--piece-min-size", type=int, default=10)
+    ap.add_argument("--watch", action="store_true")
+    ap.add_argument("--workers", type=int, default=1)
     a = ap.parse_args()
-    from instance_methods import segment  # organelles/src/scripts (on PYTHONPATH)
 
     out = check_out(a.out)
     out.mkdir(parents=True, exist_ok=True)
     boxes = json.loads(a.boxes_json.read_text())
+    names = a.box or list(boxes)
+    todo = [n for n in names if not (out / f"{n}.json").exists()]
+    if not a.watch and a.workers <= 1:
+        for name in todo:
+            process(name, boxes[name], a)
+        return
+    from concurrent.futures import ProcessPoolExecutor
+
+    t0, futs = time.time(), {}
+    ready = lambda n: all((a.pred / m / f"{n}.npy").exists() for m in a.models)
+    with ProcessPoolExecutor(a.workers) as ex:
+        while True:
+            for n in [n for n in todo if n not in futs and (ready(n) or not a.watch)]:
+                futs[n] = ex.submit(process, n, boxes[n], a)
+            pending = [n for n in todo if n not in futs]
+            if not pending or (a.watch and (a.pred / "predict_record.json").exists()
+                               and not [n for n in pending if ready(n)]):
+                break
+            time.sleep(5)
+        failed = []
+        for n, f in futs.items():
+            try:
+                f.result()
+            except Exception as e:  # report and go on with the other boxes
+                failed.append(n)
+                print(f"{n}: FAILED {e!r}", flush=True)
+    missing = [n for n in todo if n not in futs]
+    print(json.dumps({"done": len(futs) - len(failed), "failed": failed, "no_prediction": missing,
+                      "seconds": round(time.time() - t0)}), flush=True)
+
+
+def process(name, box, a):
+    from instance_methods import segment  # organelles/src/scripts (on PYTHONPATH)
+
+    out = a.out
     npz = np.load(a.region)
-    for name in a.box or list(boxes):
-        offset, size = boxes[name]
-        t = {"box": name, "offset": offset, "size": size}
-        t0 = time.time()
-        p = np.zeros(size, np.float32)
-        for m in a.models:
-            p += np.load(a.pred / m / f"{name}.npy").astype(np.float32).squeeze()
-        p /= len(a.models)
-        if p.shape != tuple(size):
-            raise ValueError(f"{name}: prediction shape {p.shape} != box size {size}")
-        t["t_mean"] = time.time() - t0
-        mask = region_mask(npz, offset, size)
-        p[~mask] = 0
-        t["region_frac"] = float(mask.mean())
-        np.save(check_out(out / f"{name}_mean.npy"), p.astype(np.float16))
-        t1 = time.time()
-        lab = np.asarray(segment("lt_ws_geo", WS_CONFIG, p, a.piece_min_size))
-        t["t_ws"] = time.time() - t1
-        ids = np.unique(lab[lab > 0])
-        seq = np.zeros(int(lab.max()) + 1, np.uint32)
-        seq[ids] = np.arange(1, ids.size + 1, dtype=np.uint32)
-        np.save(check_out(out / f"{name}_labels.npy"), seq[lab])
-        t.update(n_objects=int(ids.size), t_total=time.time() - t0, voxels=int(np.prod(size)),
-                 max_rss_gb=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6)
-        (check_out(out / f"{name}.json")).write_text(json.dumps(t, indent=1))
-        print(json.dumps(t), flush=True)
+    offset, size = box
+    t = {"box": name, "offset": offset, "size": size}
+    t0 = time.time()
+    p = np.zeros(size, np.float32)
+    for m in a.models:
+        p += np.load(a.pred / m / f"{name}.npy").astype(np.float32).squeeze()
+    p /= len(a.models)
+    if p.shape != tuple(size):
+        raise ValueError(f"{name}: prediction shape {p.shape} != box size {size}")
+    t["t_mean"] = time.time() - t0
+    mask = region_mask(npz, offset, size)
+    p[~mask] = 0
+    t["region_frac"] = float(mask.mean())
+    np.save(check_out(out / f"{name}_mean.npy"), p.astype(np.float16))
+    t1 = time.time()
+    lab = np.asarray(segment("lt_ws_geo", WS_CONFIG, p, a.piece_min_size))
+    t["t_ws"] = time.time() - t1
+    ids = np.unique(lab[lab > 0])
+    seq = np.zeros(int(lab.max()) + 1, np.uint32)
+    seq[ids] = np.arange(1, ids.size + 1, dtype=np.uint32)
+    np.save(check_out(out / f"{name}_labels.npy"), seq[lab])
+    t.update(n_objects=int(ids.size), t_total=time.time() - t0, voxels=int(np.prod(size)),
+             max_rss_gb=resource.getrusage(resource.RUSAGE_SELF).ru_maxrss / 1e6)
+    (check_out(out / f"{name}.json")).write_text(json.dumps(t, indent=1))
+    print(json.dumps(t), flush=True)
 
 
 if __name__ == "__main__":

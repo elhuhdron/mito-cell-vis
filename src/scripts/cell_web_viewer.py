@@ -9,8 +9,13 @@ The page loads three.js 0.160.0 from cdn.jsdelivr.net, so it needs internet acce
 Segment ids are kept as strings (uint64 > 2^53 would not survive JavaScript numbers); clicking the surface shows
 the segment id and the mag-1 voxel position (x, y, z) for WebKnossos.
 
+With --mitos (mito_meshes.py output) the cell's mitochondria are added (cell see-through by default); click
+a mito for its id in the dataset layer mito_<cell>, its volume and position.
+
 Usage:
   python src/scripts/cell_web_viewer.py outputs/GC5521 --nml outputs/annotations/GC5521.nml [--target-faces 500000]
+      [--mitos outputs/GC5521/mito/mitos_GC5521.vtp --objects /data/outputs/<run>/objects.csv]
+      [--out outputs/GC5521/GC5521_cell_mitos.html]
 """
 
 from __future__ import annotations
@@ -53,6 +58,9 @@ def main():
     ap.add_argument("--target-faces", type=int, default=500_000)
     ap.add_argument("--out", type=Path, default=None, help="default <dir>/<dir name>_surface.html")
     ap.add_argument("--threads", type=int, default=32)
+    ap.add_argument("--mitos", type=Path, default=None, help="mitos_<cell>.vtp (lut next to it)")
+    ap.add_argument("--objects", type=Path, default=None, help="objects.csv of the mito run (volumes)")
+    ap.add_argument("--mito-reduction", type=float, default=0.5)
     args = ap.parse_args()
 
     segs = pd.read_csv(args.dir / "segments.csv", dtype={"segment_id": np.uint64})
@@ -78,7 +86,27 @@ def main():
     v = np.concatenate(verts); f = np.concatenate(faces).astype(np.uint32); lab = np.concatenate(labels)
     if len(meshes) >= 65535:
         raise ValueError("more segments than uint16 labels")
-    lo, hi = v.min(0), v.max(0)
+    mito = None
+    if args.mitos:
+        mp = pv.read(args.mitos)
+        mlut = np.load(args.mitos.with_name(args.mitos.stem + "_lut.npy"))
+        mlab_c = np.asarray(mp.cell_data["label"])
+        mv, mf_, ml = [], [], []
+        moff = 0
+        fc = mp.faces.reshape(-1, 4)[:, 1:]
+        order = np.argsort(mlab_c, kind="stable")
+        bounds = np.r_[0, np.cumsum(np.bincount(mlab_c, minlength=len(mlut)))]
+        for k in range(1, len(mlut)):
+            fk = fc[order[bounds[k]:bounds[k + 1]]]
+            if len(fk) == 0:
+                continue
+            used, inv = np.unique(fk.ravel(), return_inverse=True)
+            vk, fk = decimate(np.asarray(mp.points)[used], inv.reshape(-1, 3), args.mito_reduction)
+            mv.append(vk); mf_.append(fk + moff); ml.append(np.full(len(vk), k - 1, np.uint16)); moff += len(vk)
+        mito = (np.concatenate(mv), np.concatenate(mf_).astype(np.uint32), np.concatenate(ml), mlut[1:])
+        print(f"mitos: {len(mlut) - 1}, {len(mito[1]):,} faces")
+    allv = v if mito is None else np.concatenate([v, mito[0]])
+    lo, hi = allv.min(0), allv.max(0)
     q = np.round((v - lo) / (hi - lo) * 65535).astype(np.uint16)
 
     sk_um = (tree.xyz * VOXEL_SIZE_XYZ_NM / 1000.0).astype(np.float32)
@@ -87,8 +115,14 @@ def main():
 
     # 4-byte arrays first so every typed-array view is aligned
     parts, arrays, pos = [], {}, 0
-    for key, arr in (("index", f.ravel()), ("skel_xyz", sk_um.ravel()), ("skel_edges", sk_edges),
-                     ("pos_q", q.ravel()), ("label", lab)):
+    arrs = [("index", f.ravel()), ("skel_xyz", sk_um.ravel()), ("skel_edges", sk_edges)]
+    if mito is not None:
+        arrs.append(("m_index", mito[1].ravel()))
+    arrs += [("pos_q", q.ravel()), ("label", lab)]
+    if mito is not None:
+        arrs += [("m_pos_q", np.round((mito[0] - lo) / (hi - lo) * 65535).astype(np.uint16).ravel()),
+                 ("m_label", mito[2])]
+    for key, arr in arrs:
         b = np.ascontiguousarray(arr).tobytes()
         arrays[key] = {"offset": pos, "length": int(arr.size)}
         parts.append(b); pos += len(b)
@@ -100,14 +134,23 @@ def main():
     meta = {
         "tree": tree_name, "segment_ids": [str(int(m.segment_id)) for m in meshes],
         "bbox_um": [lo.tolist(), hi.tolist()], "voxel_nm": VOXEL_SIZE_XYZ_NM.tolist(), "arrays": arrays,
+        "cell": args.dir.name, "seg_layer": paths.SEG_LAYER,
     }
+    if mito is not None:
+        ids = [int(i) for i in mito[3]]
+        vol = {}
+        if args.objects:
+            o = pd.read_csv(args.objects)
+            vol = dict(zip(o.id.astype(int), o.volume_um3.astype(float)))
+        meta.update(mito_ids=[str(i) for i in ids], mito_volume_um3=[vol.get(i, float("nan")) for i in ids])
     ext = hi - lo
     cell = args.dir.name
     html = (TEMPLATE.read_text()
             .replace("__TITLE__", f"{cell} Cell Surface")
             .replace("__HEADING__", cell)
-            .replace("__SUBTITLE__", f"{tree_name} · {len(meshes)} segments of {paths.SEG_LAYER} · "
-                                     f"{ext[0]:.0f} × {ext[1]:.0f} × {ext[2]:.0f} µm")
+            .replace("__SUBTITLE__", f"{tree_name} · {len(meshes)} segments of {paths.SEG_LAYER}"
+                                     + (f" · {len(mito[3])} mitochondria (IPL)" if mito is not None else "")
+                                     + f" · {ext[0]:.0f} × {ext[1]:.0f} × {ext[2]:.0f} µm")
             .replace("__FOOTER__", f"Meshfile surfaces (mag 4-4-2), decimated to {vol_faces:,} triangles. "
                                    f"Voxel 16 × 16 × 35 nm. Built {time.strftime('%Y-%m-%d')}.")
             .replace("__META__", json.dumps(meta))
