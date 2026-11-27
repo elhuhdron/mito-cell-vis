@@ -8,6 +8,8 @@ The objective for this project is to create visualizations of retinal cells in a
 
 Read `docs/plan.md` before planning or starting new work. This file (`CLAUDE.md`) holds the rules. `docs/plan.md` holds the facts and the state: dataset facts and inventory, pipeline status, decisions, visualisation options tried and open questions. Do not copy dataset facts into this file. Update the plan when a stage, decision or key finding changes. There are no per-experiment notes files: record visualisation trials (including packages and versions) in its "Visualisation options tried" table.
 
+`docs/summary.md` is a summary for slide decks and talks (story, workflow, steps with Claude, final products and figure paths), used by a separate presentation repo. Keep it short and consistent with the plan: update it when a cell is finished, the per-cell procedure changes, or a notable step with Claude happens (quote the user's prompt verbatim).
+
 ## 2. Data
 
 ### Which data to use

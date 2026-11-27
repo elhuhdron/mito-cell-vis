@@ -3,6 +3,7 @@
 Working document, not an experiment log. Keep it short: update the status, add a dated line to the decisions,
 record what was tried in Section 5, and move answered questions out of Section 6. The rules are in `CLAUDE.md`.
 This file holds the facts and the state.
+`docs/summary.md` summarises the project for presentations (workflow, steps with Claude, figures, results).
 All coordinates are mag-1 voxels (x, y, z), 16 × 16 × 35 nm, unless stated otherwise.
 
 ## 1. Goal and deliverables
