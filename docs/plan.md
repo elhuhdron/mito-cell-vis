@@ -69,8 +69,8 @@ Named `YYYY-MM-DD-mcv-<description>` (`mito_cell_vis.paths.new_output_dir`).
 |---|---|
 | `2026-11-27-mcv-mito-GC5521` | Per-cell mito export of GC5521 (675-segment set, IPL boxes): `work/` (pred, inst, stats, merge, logs), `objects.csv`, dataset `GC5521_mito`, viewing copy `GC5521_mito_view` (GPFS EM link). |
 | `2026-11-27-mcv-mito-AC10061` | Per-cell mito export of AC10061 (final procedure): dataset `AC10061_mito`, viewing copy `AC10061_mito_view`, `objects.csv`, `work/` (stats, merge, logs; pred + inst, 539 GB, deleted 2026-11-27 after the user's check). |
-| `2026-11-27-mcv-mito-GC5521-all-layers` | GC5521, variant without the IPL restriction (`MITO_REGION=all`): dataset `GC5521_mito_all_layers` (+ `_view`), combined cell + mito dataset `GC5521_cell_mito` (+ `_view`, 418 MB each), `objects.csv`, `work/` (pred 206 GB + inst 78 GB kept until the user's check). |
-| `2026-11-27-mcv-mito-AC10061-all-layers` | AC10061, same variant: dataset `AC10061_mito_all_layers` (+ `_view`), combined dataset `AC10061_cell_mito` (+ `_view`, 951 MB each), `objects.csv`, `work/` (pred 392 GB + inst 147 GB kept until the user's check). |
+| `2026-11-27-mcv-mito-GC5521-all-layers` | GC5521, variant without the IPL restriction (`MITO_REGION=all`): dataset `GC5521_mito_all_layers` (+ `_view`), combined cell + mito dataset `GC5521_cell_mito` (+ `_view`, 418 MB each), `objects.csv`, `work/` (stats, merge, logs; pred + inst, 284 GB, deleted 2026-11-27 after the user's check). |
+| `2026-11-27-mcv-mito-AC10061-all-layers` | AC10061, same variant: dataset `AC10061_mito_all_layers` (+ `_view`), combined dataset `AC10061_cell_mito` (+ `_view`, 951 MB each), `objects.csv`, `work/` (stats, merge, logs; pred + inst, 539 GB, deleted 2026-11-27 after the user's check). |
 | `2026-11-27-mcv-mito-GC5521-timing` | Timing test (stage 3). **Deleted 2026-11-27** (user). |
 
 ## 3. Pipeline stages
@@ -248,8 +248,8 @@ centre in the soma mask but only 37–50 % of their voxels in it (kept by the 50
 close-up of `mito_meshes.py` (5th–95th percentile of mito centres) now includes most of the GC5521 axon, so it is not
 a close-up for that cell.
 Pages (private artifacts): GC5521 https://claude.ai/artifact/Kb1CYWBMoeNvUNicfHeYCH, AC10061
-https://claude.ai/artifact/PSA9TsPQW4smbKojmGWf28. Temporary files (`work/pred`, `work/inst`, 823 GB) not deleted
-yet (`MITO_REGION=all process_cell.sh <cell> cleanup_tmp` after the user's check).
+https://claude.ai/artifact/PSA9TsPQW4smbKojmGWf28. Temporary files (`work/pred`, `work/inst`, 823 GB) deleted
+2026-11-27 after the user's check (`MITO_REGION=all process_cell.sh <cell> cleanup_tmp`).
 
 ### Combined cell + mito WebKnossos dataset (2026-11-27)
 
