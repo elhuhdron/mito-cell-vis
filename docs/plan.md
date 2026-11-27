@@ -58,7 +58,11 @@ missing sections). Facts below were read from `datasource-properties.json` and `
 
 ### Output directories in `/data/outputs` (this project)
 
-Named `YYYY-MM-DD-mcv-<description>` (`mito_cell_vis.paths.new_output_dir`). None yet.
+Named `YYYY-MM-DD-mcv-<description>` (`mito_cell_vis.paths.new_output_dir`).
+
+| Directory | Contents |
+|---|---|
+| `2026-11-27-mcv-mito-GC5521-timing` | Timing test for the per-cell mito export (stage 3): `pred/se2_s{1..4}/<box>.npy` for 2 boxes of the first (697-segment) box set, `inst/` watershed results, logs. Test data only; can be deleted after the full run. |
 
 ## 3. Pipeline stages
 
@@ -67,7 +71,7 @@ Status: todo / working / done. Package code in `src/mito_cell_vis/`, entry point
 | # | Stage | Status | Entry point | Notes |
 |---|---|---|---|---|
 | 0 | Environment, package layout, headless rendering | done | `src/scripts/setup_env.sh` | See "Stage 0" below. |
-| 1 | Load skeletons; map tree nodes to `mutex_watershed_1_1_1` segment IDs | done (single-tree) | `src/scripts/cell_segments.py` | `mito_cell_vis.skeletons`. Rule in Section 4. GC5521: 142 of 977 nodes on id 0 (boundary voxels, all snapped); comment ids agree with the voxel lookup at 693 of 715 nodes, the 22 others are neighbouring ids; 675 ids from nodes + 22 from comments only = 697 segments. Multi-tree merger rule still open. |
+| 1 | Load skeletons; map tree nodes to `mutex_watershed_1_1_1` segment IDs | done (single-tree) | `src/scripts/cell_segments.py` | `mito_cell_vis.skeletons`. Rule in Section 4. GC5521: 142 of 977 nodes on id 0 (boundary voxels, all snapped); comment ids agree with the voxel lookup at 693 of 715 nodes, the 22 others are neighbouring ids. Since 2026-11-27 only the node ids are used: **675 segments** (comment-only ids listed in `comment_only_segments.csv`; old 697-segment outputs in `outputs/GC5521/v1_nodes_plus_comments/`). Multi-tree merger rule still open. |
 | 2 | Cell geometry: meshes per cell | working | `src/scripts/cell_segments.py`, `src/scripts/cell_cleanup.py` | From the meshfile, per segment, combined per tree (`outputs/<nml>/<tree>_segments*.vtp` in µm + `_segment_id_lut*.npy`). The segmentation is blockwise (512³ mag-1 voxels): large objects are cut at block faces. `cell_cleanup.py`: block-face check (`qc.py`), `--exclude` ids, soma fill (`fill.py`). See "Stage 2" below. |
 | 3 | Mitochondria per cell | todo | – | Per-cell export from the user's NMLs, run on this node. See "Stage 3" below. |
 | 4 | Layer context | todo | – | Layer boundary surfaces or a coloured EM slice behind the cells, from v4. |
@@ -96,41 +100,57 @@ Status: todo / working / done. Package code in `src/mito_cell_vis/`, entry point
   `outputs/GC5521/block_faces.csv`, with a mag-1 position inside each segment). Four stand out, all
   comment-only ids (the node's voxel has a different, neighbouring id): 31245769801 (88 µm²), 29523465207 (82),
   35455036978 (24), 33728769449 (20). Next: 31243868246 (9, main soma piece, looks right), 35514397619 (8).
-  **Pending the user's check in WebKnossos**; until then renders exist with (`_filled_excl4`) and without
-  (`_filled`) the four excluded.
+  Resolved 2026-11-27 by the node-only rule (Section 4), which drops all 22 comment-only ids including these four.
+  With the 675 node segments, only the main soma piece has > 5 µm² of exposed block face
+  (`block_faces_nodeonly.csv`); soma fill is identical to the run with the four excluded (renders `_nodeonly`).
 - **Soma fill** (mag 4-4-2, box ±16 µm around the largest segment; closing 0.5 µm, opening 2.5 µm): soma
   1,547 µm³; 3,151 interior non-cell segments (≥ 70 % inside the soma; organelle-like fragments, 71 µm³) added
   (`soma_fill_segments_<tag>.csv`); leftover interior voxels (mostly id 0, 20 µm³, inset 0.3 µm from the soma
   surface) meshed by marching cubes as label 0 ("fill"). ~2 min per run, mostly distance transforms.
 
-### Stage 3: per-cell mito export (plan)
+### Stage 3: per-cell mito export (working)
 
-Mitos are predicted only where the cells of interest are, one export per cell (or per NML), run on this node
-instead of the whole-IPL cluster export.
+Mitos are predicted only near the cell, restricted to the IPL (user decision 2026-11-27), one export per cell,
+run on this node.
 
-1. Read the cell's skeleton nodes from its NML in `outputs/annotations/`.
-2. Covering boxes: the 1024³ mag-1 shards that contain nodes (`coords.shards_for_points`), plus neighbours where
-   nodes lie near a shard face, clipped to the dataset bounding box.
-3. Write the boxes as named user bounding boxes into an NML (derived file under `outputs/`) and run organelles'
-   stages directly: `src/cnedl_runs/predict_boxes.py` (in `~/venvs/cnedl`, one MIG slice per model × box, the
-   four `se2_s{1..4}` runs) and `src/scripts/instance_labels.py` with the settings in `export_large_pred.sh`
-   (`lt_ws_geo`, floor 0.54, peak 0.6, …). Do not call `export_large_pred.sh` itself: it `cd`s into the
-   organelles checkout and its annotation-zip step needs a template that exists only in organelles' gitignored
-   `outputs/`. Watch the axis orders: `pred_*` are (x, y, z), `labels_*` are (z, y, x).
-4. Merge objects cut by box faces (as `ipl_export.py` does), then assign mitos to the cell by overlap with its
-   `mutex_watershed_1_1_1` segments (stage 1). Optionally report the layer per mito from v4.
-5. Write a WebKnossos dataset `/data/outputs/YYYY-MM-DD-mcv-mito-<cell>` (self-contained; optional viewing copy
-   with GPFS-linked EM) and record it in Section 2.
+1. **Region and boxes** (`src/scripts/mito_boxes.py`, `mito_cell_vis.mito_boxes`): on the mag 16-16-8 grid of
+   retinal layers v4, region = dilate(cell, 1 µm) ∩ dilate(IPL, 2 µm). The cell mask is read at mag 4-4-2 from
+   the shards its meshes touch (only shards within 3 µm of the IPL), holes filled. One grid-aligned box per
+   1024³ shard = bounding box of the region in that shard. Output `outputs/<cell>/mito/`: `region_IPL.npz`,
+   `boxes_IPL.json` (mag-1 x y z offset, size), `boxes_IPL.zip` (WebKnossos annotation with named boxes),
+   `boxes_IPL.png`. ~100 s.
+   GC5521 (675 segments): cell 3,668 µm³ on the grid, 56 % in the IPL; region 15,589 µm³; **68 boxes,
+   11.6 G mag-1 voxels** (median 107 M, max 537 M; 19 boxes < 20 M). Some boxes lie on the axon where it runs
+   within the 2 µm layer margin of the IPL.
+2. **Inference**: organelles' `src/cnedl_runs/predict_boxes.py` in `~/venvs/cnedl` (`PYTHONDONTWRITEBYTECODE=1`),
+   one MIG slice per model × box, four `se2_s{1..4}` runs. Windows 96 × 96 × 24, overlap 48/48/12; reads context
+   beyond the box, so box edges are not degraded.
+3. **Mean + watershed** (`src/scripts/mito_instances.py`, cnedl venv): mean of the 4 models, set to 0 outside the
+   region, `instance_methods.segment("lt_ws_geo", …)` with the `mito_model.md` settings, piece_min_size 10;
+   writes `<box>_mean.npy` (float16) and `<box>_labels.npy` (uint32, **x y z**) per box.
+4. Todo: merge objects cut by box faces (as `ipl_export.py`), final 50-voxel threshold, keep objects with
+   ≥ 50 % of voxels in the IPL (v4; uncertain voxels counted and reported, not excluded), assign mitos to the
+   cell by overlap / shell around its segments, write the WebKnossos dataset
+   `/data/outputs/YYYY-MM-DD-mcv-mito-<cell>`, renders.
 
-Timing: organelles measured 1.5–6 min of inference and 4–7 min of watershed per 1024² × ~400 box on this node.
-A full 1024³ shard is about 2.5× that volume, so run a timing test on one shard first, then decide how many shards
-fit within 30 min with the 32 MIG slices in parallel. Outside the IPL the model is not validated (Section 6).
+**Timing test (2026-11-27, somagpu096, 2 boxes of the 697-segment box set, `/data/outputs/2026-11-27-mcv-mito-GC5521-timing`):**
+
+| Box | Size (mag 1) | Inference per model (wall / loop) | Mean | Watershed | Total ws step | Objects | Peak RSS |
+|---|---|---|---|---|---|---|---|
+| b_25872_9216_64 | 368 × 1024 × 296 (112 M, region 16 %) | 54 s / 34 s | 3.6 s | 10 s | 15 s | 239 | 3.8 GB |
+| b_31744_34816_2480 | 1024 × 1024 × 560 (587 M, region 24 %) | 167 s / 134 s | 15 s | 156 s | 176 s | 2,128 | 18.7 GB |
+
+Inference ≈ 19 s fixed per job + windows / 190 it/s, windows ≈ ∏(size / [48, 48, 12] + 2). Projection for the
+68 boxes (11.6 G voxels): 272 inference jobs = 282 slice-min, **≈ 9 min on 32 slices**; watershed ≤ 58 CPU-min
+(rate of the big box), ≈ 4 min with 16 in parallel (≤ 17 GB each). Full run ≈ 15 min including I/O: fits the
+30-min limit on this node. Outside the IPL the model is not validated (Section 6).
 
 ## 4. Decisions
 
 - 2026-11-26 (user): soma holes are filled by adding interior segments; a 3D voxel fill is also acceptable.
-- 2026-11-26 (confirmed by the user): segments of a tree = id at each node ∪ ids from `RAG manual:`/`RAG root: seg=<numeric>` comments. Nodes on id 0 take the nearest non-zero voxel within ±(4, 4, 1) voxels, preferring ids already hit by the tree.
-- 2026-11-26: mitos are exported per cell in this repo (shards around skeleton nodes), not by the whole-IPL export.
+- 2026-11-27 (user): mito export restricted to the IPL using retinal layers v4 (region and object rule in stage 3); storage for tight boxes is acceptable.
+- 2026-11-27 (user): segments of a tree = the id at each node only. The `RAG manual:`/`RAG root: seg=` comment ids come from a supervoxel-merging script that may be buggy (all 22 disagreeing ids in GC5521 name neighbouring segments, incl. 4 block-cut neighbour pieces); they are reported, not used (`cell_segments.py --add-comment-ids` restores the old rule). Nodes on id 0 take the nearest non-zero voxel within ±(4, 4, 1) voxels, preferring ids already hit by the tree. Replaces the 2026-11-26 rule (node ids ∪ comment ids).
+- 2026-11-26: mitos are exported per cell in this repo, not by the whole-IPL export (boxes refined 2026-11-27, stage 3).
 - 2026-11-26: mito model is v11 se2 (4-seed mean) as in `mito_model.md`. The `ign_s*` models are not used (not fully tested).
 - 2026-11-26: viewing copies may link the full EM through absolute GPFS paths (precedent: retina-layers viewing copy). Claude writes inferred `/gpfs` paths into metadata but never accesses them.
 - 2026-11-26: output directories in `/data/outputs` are named `YYYY-MM-DD-mcv-<description>`.
@@ -151,6 +171,7 @@ One row per approach. Record the packages and versions used.
 | 2026-11-26 | PyVista 0.49.3 offscreen; vtk 9.7.2 (X11, EGL) vs vtk-osmesa 9.3.1 | Test sphere only | vtk 9.7.2 segfaults (X11 no display; EGL on MIG). vtk-osmesa works on the CPU, 0.5 s for a 1600 × 1200 smooth-shaded sphere. | (smoke test, deleted) |
 | 2026-11-26 | Meshfile meshes (DracoPy 2.2.0, mmh3 5.3.1) → PyVista 0.49.3 / vtk-osmesa 9.3.1, flat shading, orthographic xy/xz/yz + oblique, per-segment random colours or uniform, skeleton overlay | GC5521, 697 segments, 2.65 M faces | Whole run 11 s (renders ~0.5 s each at 2400 × 1800). Clear picture of dendrites, soma and axon. Oversegmentation visible as colour patches; block-cut soma pieces and missing pieces show as flat squares. | `outputs/GC5521/*.png` |
 | 2026-11-26 | As above + soma fill (scipy 1.17.1 EDT morphology, scikit-image 0.26.0 marching cubes) and soma close-ups (`clip_box`) | GC5521 soma, before / filled / filled without the 4 suspected mergers | Excluding the suspects removes the box-shaped pieces; the fill shows through the surface unless kept 0.3 µm inside. Close-ups 5 µm scale bar. | `outputs/GC5521/*_filled*.png`, `*_soma_*.png` |
+| 2026-11-27 | As above, node-only segment set (675 segments) + soma fill | GC5521 | No box-shaped neighbour pieces left; dendrites and axon continuous at full-cell scale. | `outputs/GC5521/*_nodeonly.png` |
 
 ## 6. Open questions
 
