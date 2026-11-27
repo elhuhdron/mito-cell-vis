@@ -8,8 +8,8 @@ Subcommands (project venv):
   stats   per box, in parallel: object statistics (mito_cell_vis.mito_objects.box_stats) -> <work>/stats/<box>.npz.
           Reads the box of mutex_watershed_1_1_1 at mag 1 (read-only) for the overlap with the cell.
   merge   union of objects across touching box faces (contact >= --face-frac of the smaller cross-section), then
-            keep:     merged size >= --min-size voxels and >= --layer-frac of voxels in the IPL (mitos only;
-                      the cell itself is not restricted)
+            keep:     merged size >= --min-size voxels, >= --layer-frac of voxels in the IPL (mitos only;
+                      the cell itself is not restricted), and < --soma-frac in the soma mask (soma mitos omitted)
             in_cell:  cell_frac (object voxels on the cell's segments) >= --cell-frac, or
                       shell_frac (shell voxels on the cell / shell voxels on any segment) >= --shell-frac
           -> <work>/merge/maps.npz (per box: local id -> final id, and -> final id if in the cell),
@@ -46,6 +46,24 @@ SHARD = 1024
 VIEW_PRECEDENT = Path("/data/outputs/2026-11-24-retina-layers-volume/Retina_macaque_MEA_REIMAGE-ufine-layers")
 
 
+def _soma_mask(path, offset, size):
+    """Soma mask (bool, x y z, mag 1) for a mag-1 box from soma_mask_<tag>.npz (cell_cleanup.py), 0 outside it."""
+    z = np.load(path)
+    mag, o0, m = z["mag"], z["offset"], z["soma"]
+    out = np.zeros(tuple(size), bool)
+    lo = np.maximum(np.asarray(offset), o0)
+    hi = np.minimum(np.asarray(offset) + size, o0 + np.array(m.shape) * mag)
+    if np.any(hi <= lo):
+        return out
+    g0, g1 = (lo - o0) // mag, -(-(hi - o0) // mag)
+    up = m[g0[0]:g1[0], g0[1]:g1[1], g0[2]:g1[2]].repeat(mag[0], 0).repeat(mag[1], 1).repeat(mag[2], 2)
+    s = lo - (o0 + g0 * mag)  # offset of lo inside the upsampled crop
+    n = hi - lo
+    out[tuple(slice(a - b, a - b + c) for a, b, c in zip(lo, offset, n))] = up[s[0]:s[0] + n[0], s[1]:s[1] + n[1],
+                                                                               s[2]:s[2] + n[2]]
+    return out
+
+
 def _grid_mask(npz, key, offset, size):
     g, o0, a = npz["grid_mag"], npz["offset"], npz[key]
     o = (np.asarray(offset) - o0) // g
@@ -54,7 +72,7 @@ def _grid_mask(npz, key, offset, size):
 
 
 def _stats_one(args):
-    work, name, offset, size, cell_ids = args
+    work, name, offset, size, cell_ids, soma_path = args
     from organelles.roi import Roi
     from organelles.wk_read import open_layer
 
@@ -67,7 +85,8 @@ def _stats_one(args):
     npz = np.load(work / "region_IPL.npz")
     ipl = _grid_mask(npz, "layer", offset, size)
     unc = _grid_mask(npz, "uncertain", offset, size)
-    st = box_stats(lab, seg, cell_ids, ipl, unc, offset)
+    soma = _soma_mask(soma_path, offset, size) if soma_path else None
+    st = box_stats(lab, seg, cell_ids, ipl, unc, offset, soma=soma)
     tmp = dst.with_suffix(".tmp.npz")
     np.savez_compressed(tmp, offset=np.asarray(offset), size=np.asarray(size), **st)
     os.replace(tmp, dst)
@@ -88,7 +107,10 @@ def cmd_stats(a):
         raise SystemExit(f"{len(missing)} boxes without labels, e.g. {missing[:3]}")
     t0 = time.time()
     with ProcessPoolExecutor(a.workers, mp_context=mp.get_context("spawn")) as ex:  # tensorstore forbids fork
-        for name, dt in ex.map(_stats_one, [(work, n, *boxes[n], cell_ids) for n in todo]):
+        soma_path = a.cell_dir / f"soma_mask_{a.fill_tag}.npz"
+        if not soma_path.exists():
+            raise SystemExit(f"missing {soma_path}: rerun cell_cleanup.py --tag {a.fill_tag}")
+        for name, dt in ex.map(_stats_one, [(work, n, *boxes[n], cell_ids, soma_path) for n in todo]):
             print(f"{name}: {dt:.0f} s", flush=True)
     print(f"stats for {len(todo)} boxes, {len(cell_ids)} cell ids ({time.time() - t0:.0f} s)")
 
@@ -124,7 +146,9 @@ def cmd_merge(a):
     ipl_frac = m["n_ipl"] / m["count"]
     cell_frac = m["n_cell"] / m["count"]
     shell_frac = np.divide(m["shell_cell"], m["shell_seg"], out=np.zeros(uroot.size), where=m["shell_seg"] > 0)
-    keep = (m["count"] >= a.min_size) & (ipl_frac >= a.layer_frac)
+    soma_frac = m["n_soma"] / m["count"]
+    in_soma = (m["count"] >= a.min_size) & (ipl_frac >= a.layer_frac) & (soma_frac >= a.soma_frac)
+    keep = (m["count"] >= a.min_size) & (ipl_frac >= a.layer_frac) & ~in_soma
     in_cell = keep & ((cell_frac >= a.cell_frac) | (shell_frac >= a.shell_frac))
     final = np.zeros(uroot.size, np.uint32)
     final[keep] = np.arange(1, keep.sum() + 1, dtype=np.uint32)
@@ -141,7 +165,7 @@ def cmd_merge(a):
     df = pd.DataFrame({
         "id": final[j], "voxels": m["count"][j].astype(np.int64), "volume_um3": np.round(m["count"][j] * vox_um3, 4),
         "ipl_frac": np.round(ipl_frac[j], 4), "uncertain_frac": np.round(m["n_unc"][j] / m["count"][j], 4),
-        "cell_frac": np.round(cell_frac[j], 4), "shell_frac": np.round(shell_frac[j], 4), "in_cell": in_cell[j],
+        "cell_frac": np.round(cell_frac[j], 4), "soma_frac": np.round(soma_frac[j], 4), "shell_frac": np.round(shell_frac[j], 4), "in_cell": in_cell[j],
         "com_x": np.round(m_com[j, 0]).astype(int), "com_y": np.round(m_com[j, 1]).astype(int),
         "com_z": np.round(m_com[j, 2]).astype(int),
         **{f"bmin_{c}": m_bmin[j, i] for i, c in enumerate("xyz")}, **{f"bmax_{c}": m_bmax[j, i] for i, c in enumerate("xyz")},
@@ -152,10 +176,12 @@ def cmd_merge(a):
            "in_cell": int(in_cell.sum()), "in_cell_by_overlap": int((keep & (cell_frac >= a.cell_frac)).sum()),
            "in_cell_by_shell_only": int((in_cell & (cell_frac < a.cell_frac)).sum()),
            "dropped_small": int((m["count"] < a.min_size).sum()),
-           "dropped_layer": int(((m["count"] >= a.min_size) & ~keep).sum()),
+           "dropped_layer": int(((m["count"] >= a.min_size) & (ipl_frac < a.layer_frac)).sum()),
+           "dropped_soma": int(in_soma.sum()), "dropped_soma_volume_um3": round(float(m["count"][in_soma].sum()) * vox_um3, 2),
            "multi_piece_kept": int((pieces[keep] > 1).sum()),
            "rules": {"min_size": a.min_size, "layer_frac": a.layer_frac, "layers": ["IPL"], "face_frac": a.face_frac,
-                     "cell_frac": a.cell_frac, "shell_frac": a.shell_frac, "shell_voxels": [3, 3, 1]},
+                     "cell_frac": a.cell_frac, "shell_frac": a.shell_frac, "shell_voxels": [3, 3, 1],
+                     "soma_frac": a.soma_frac},
            "cell_mito_volume_um3": round(float(df.volume_um3[df.in_cell].sum()), 2),
            "seconds": round(time.time() - t0, 1)}
     (paths.check_output_path(work / "merge" / "merge.json")).write_text(json.dumps(rec, indent=1))
@@ -237,6 +263,7 @@ def main():
     p.add_argument("--face-frac", type=float, default=0.5)
     p.add_argument("--cell-frac", type=float, default=0.5)
     p.add_argument("--shell-frac", type=float, default=0.6)
+    p.add_argument("--soma-frac", type=float, default=0.5, help="omit mitos with >= this fraction in the soma mask")
     p = sp.add_parser("write")
     p.add_argument("--work", type=Path, required=True)
     p.add_argument("--out", type=Path, required=True)

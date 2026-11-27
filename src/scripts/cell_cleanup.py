@@ -6,7 +6,7 @@ Reads <dir>/segments.csv and <dir>/nodes.csv (written by cell_segments.py) and:
   2. removes the segments given with --exclude (e.g. suspected mergers, after checking them);
   3. soma fill (mito_cell_vis.fill) at mag 4-4-2 in a box around the largest segment: interior
      segments are added, leftover soma voxels become a marching-cubes "fill" mesh
-     -> soma_fill_segments_<tag>.csv;
+     -> soma_fill_segments_<tag>.csv, soma_mask_<tag>.npz (the soma mask, used to omit soma mitos);
   4. combined mesh and renders with suffix --tag (full views + a soma close-up).
 
 Usage:
@@ -128,6 +128,8 @@ def main():
           f"({time.time() - t0:.1f} s)")
     pd.DataFrame(dict(segment_id=f.added_ids, frac_in_soma=np.round(f.added_frac, 3))).to_csv(
         paths.check_output_path(out / f"soma_fill_segments_{args.tag}.csv"), index=False)
+    np.savez_compressed(paths.check_output_path(out / f"soma_mask_{args.tag}.npz"), offset=np.asarray(roi.offset),
+                        mag=mag, soma=f.soma)  # soma mask (x y z) at FILL_MAG; offset in mag-1 voxels
 
     # 4. meshes and renders
     t0 = time.time()

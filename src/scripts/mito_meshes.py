@@ -90,9 +90,9 @@ def main():
             pl.set_background("white")
             c = cell
             m = rpoly
-            if crop:  # the bulk of the mitos (dendritic arbor): 2nd-98th percentile of mito centres + 3 µm
+            if crop:  # the bulk of the mitos (dendritic arbor): 5th-95th percentile of mito centres + 5 µm
                 cen = np.array([[r.com_x, r.com_y, r.com_z] for r in objs.itertuples()]) * VOX_UM
-                lo_c, hi_c = np.percentile(cen, 2, 0) - 3, np.percentile(cen, 98, 0) + 3
+                lo_c, hi_c = np.percentile(cen, 5, 0) - 5, np.percentile(cen, 95, 0) + 5
                 box = [lo_c[0], hi_c[0], lo_c[1], hi_c[1], lo_c[2], hi_c[2]]
                 c = cell.clip_box(box, invert=False).extract_surface(algorithm="dataset_surface")
                 keep_ids = objs.id.values[np.all((cen >= lo_c) & (cen <= hi_c), 1)]

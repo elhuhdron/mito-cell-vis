@@ -11,6 +11,7 @@ Per object and box (``box_stats``):
   n_seg       voxels on any non-zero segment
   shell_cell  voxels of the object's shell (dilation by ``shell`` voxels, minus mito voxels) on the cell
   shell_seg   shell voxels on any non-zero segment (id 0 = boundary voxels are left out of the ratio)
+  n_soma      voxels in the cell's soma mask (if given; 0 otherwise)
   com, bmin, bmax
 The shell is computed inside the box only; for objects cut by box faces the counts are summed over the pieces.
 """
@@ -21,7 +22,7 @@ import numpy as np
 from scipy import ndimage as ndi
 
 FACES = ("x0", "x1", "y0", "y1", "z0", "z1")
-STAT_KEYS = ("count", "n_ipl", "n_unc", "n_cell", "n_seg", "shell_cell", "shell_seg")
+STAT_KEYS = ("count", "n_ipl", "n_unc", "n_cell", "n_seg", "shell_cell", "shell_seg", "n_soma")
 
 
 def isin_sorted(a: np.ndarray, sorted_ids: np.ndarray) -> np.ndarray:
@@ -40,7 +41,7 @@ def _ellipsoid(r) -> np.ndarray:
 
 
 def box_stats(lab: np.ndarray, seg: np.ndarray, cell_ids_sorted: np.ndarray, ipl: np.ndarray, unc: np.ndarray,
-              offset, shell=(3, 3, 1)) -> dict:
+              offset, shell=(3, 3, 1), soma: np.ndarray | None = None) -> dict:
     """Statistics of every object in one box (see module docstring). All arrays (x, y, z), same shape."""
     k = int(lab.max())
     flat = lab.ravel()
@@ -48,7 +49,8 @@ def box_stats(lab: np.ndarray, seg: np.ndarray, cell_ids_sorted: np.ndarray, ipl
     cell = isin_sorted(seg, cell_ids_sorted)
     segnz = seg > 0
     out = {"count": bc().astype(np.int64), "n_ipl": bc(ipl).astype(np.int64), "n_unc": bc(unc).astype(np.int64),
-           "n_cell": bc(cell).astype(np.int64), "n_seg": bc(segnz).astype(np.int64)}
+           "n_cell": bc(cell).astype(np.int64), "n_seg": bc(segnz).astype(np.int64),
+           "n_soma": bc(soma).astype(np.int64) if soma is not None else np.zeros(k, np.int64)}
     off = np.asarray(offset, np.int64)
     sl = ndi.find_objects(lab, max_label=k)
     st = _ellipsoid(shell)

@@ -151,9 +151,16 @@ Result: 31,345 pieces, 1,771 face pairs, 29,583 objects; 3,071 below 50 voxels, 
 **24,192 mitos kept, 2,761 in GC5521 (178.8 µm³)**. The cell assignment is bimodal: in-cell mitos lie
 entirely on the cell's segments (`mutex_watershed_1_1_1` includes mitos in the neurite segments), the others
 not at all; the shell criterion adds none. 49 in-cell mitos have 10–50 % of their voxels in the IPL.
-**Soma caveat:** the soma is in the GCL, but its IPL-side part lies inside the region; 857 objects within ~6 µm
-of the soma centre, median 0.010 µm³ (dendrite mitos: 0.074 µm³), probably fragmentation or false positives
+**Soma caveat (v1):** the soma is in the GCL, but its IPL-side part lies inside the region; 857 objects within
+~6 µm of the soma centre, median 0.010 µm³ (dendrite mitos: 0.074 µm³), probably fragmentation or false positives
 in soma cytoplasm, where the model was never trained. Objects at the region boundary are truncated there.
+**v2 (current, user 2026-11-27): soma mitos omitted.** A mito is dropped (from both layers) when ≥ 50 % of its
+voxels lie in the soma mask of the soma fill (`outputs/<cell>/soma_mask_<tag>.npz`, closing 0.5 µm + opening
+2.5 µm, so dendrite trunks are not soma; `mito_assemble.py merge --soma-frac`). GC5521: 1,099 dropped (22.1 µm³,
+all in the cell); **23,093 kept, 1,662 in GC5521 (156.7 µm³, median 0.060 µm³)**; 38 in-cell mitos touch the soma
+mask with < 50 %. v1 outputs kept: `GC5521_mito_v1`, `GC5521_mito_v1_view`, `objects_v1.csv`, `work/stats_v1`,
+`work/merge_v1`, renders in `outputs/GC5521/mito/v1/`. Intermediate files (`work/pred`, `work/inst`) kept until
+the user decides (2026-11-27).
 
 **Timing test (2026-11-27, somagpu096, 2 boxes of the 697-segment box set, `/data/outputs/2026-11-27-mcv-mito-GC5521-timing`):**
 
