@@ -13,6 +13,7 @@
   --font-data: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, monospace;
   color-scheme: dark;
 }
+[hidden] { display: none !important; }  /* the page sets el.hidden; needed when opened as a plain file */
 html, body { height: 100%; }
 body { background: var(--stage); color: var(--ink); font-family: var(--font-ui); overflow: hidden; }
 #stage { position: fixed; inset: 0; }
@@ -92,6 +93,12 @@ button:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
 <div id="scale" aria-hidden="true"><div class="bar" id="scale-bar"></div><div id="scale-label"></div></div>
 <div id="foot">__FOOTER__</div>
 
+<script>
+  // show script failures in the loading box instead of leaving "Loading…" up
+  const fail = (m) => { const l = document.getElementById("loading"); if (l && !l.hidden) l.textContent = "Could not load the cell: " + m; };
+  window.addEventListener("error", (e) => fail(e.message || "script error"));
+  window.addEventListener("unhandledrejection", (e) => fail((e.reason && e.reason.message) || String(e.reason)));
+</script>
 <script type="application/json" id="meta">__META__</script>
 <script type="text/plain" id="blob">__BLOB__</script>
 <script type="importmap">
