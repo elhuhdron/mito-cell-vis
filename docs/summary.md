@@ -224,7 +224,8 @@ User prompts below are quoted verbatim from the session transcripts in
   I'll test that they work in webknossos?" Claude wrote a precomputed meshfile `whole_cell` for
   `cell_<cell>_whole` by merging the existing per-supervoxel Draco meshes into one segment (no remeshing;
   `src/scripts/whole_cell_meshfile.py`, a few seconds and ~6 MB per cell). Decoded and rendered for checking:
-  `outputs/<cell>/mito_all_layers/<cell>_whole_cell_meshfile.png`.
+  `outputs/<cell>/mito_all_layers/<cell>_whole_cell_meshfile.png`. The user confirmed they work in WebKnossos
+  ("looks great").
 - Claude checked the dataset itself before the user saw it:
   - no cell voxel lies outside the written boxes
   - read-back on a test slice equals the source segmentation (uint64 ids kept)

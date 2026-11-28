@@ -284,8 +284,8 @@ quantisation over the chunk, as in the source; ~1 nm), stored under id 1 with `n
 attributes as the source. Internal faces between supervoxels and the soma-fill segments' meshes are kept.
 GC5521: 3,826 ids, 20 fragments, 2.43 M faces, 6.6 MB, 5 s. AC10061: 1,440 of 1,441 ids (1 has no mesh),
 31 fragments, 1.82 M faces, 5.7 MB, 2 s. Checked by decoding with `mito_cell_vis.meshfile` (face counts equal, bounds
-within 0.4 nm) and renders `outputs/<cell>/mito_all_layers/<cell>_whole_cell_meshfile.png`. Not yet tested in
-WebKnossos (user to test).
+within 0.4 nm) and renders `outputs/<cell>/mito_all_layers/<cell>_whole_cell_meshfile.png`. User check (2026-11-28):
+the precomputed meshes work in WebKnossos ("looks great").
 
 ## 4. Decisions
 
