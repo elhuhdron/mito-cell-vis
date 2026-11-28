@@ -275,6 +275,18 @@ GC5521: 3,826 ids, cell 2,681 µm³, 62 s; 0.65 µm³ of the cell's mitos lie ou
 supervoxels). AC10061: 1,441 ids, cell 1,353 µm³, 126 s. User check (2026-11-27): ad-hoc mesh of `cell_<cell>_whole`
 takes "a few minutes max, all good".
 
+**Precomputed whole-cell mesh (2026-11-28, user request):** `src/scripts/whole_cell_meshfile.py`
+(`mito_cell_vis.meshfile_write`) writes meshfile `whole_cell` for `cell_<cell>_whole` (id 1) in both copies,
+`./cell_<cell>_whole/meshes/whole_cell` (attachment in `datasource-properties.json`). No remeshing: the Draco
+fragments of the cell's ids in the `mutex_watershed_1_1_1` meshfile are decoded, merged per fragment position (all
+segments share one grid: chunks of 1024 model units at mag 4-4-2, origin 0, 1 LOD) and re-encoded (16-bit
+quantisation over the chunk, as in the source; ~1 nm), stored under id 1 with `n_buckets` = 1, same codecs and
+attributes as the source. Internal faces between supervoxels and the soma-fill segments' meshes are kept.
+GC5521: 3,826 ids, 20 fragments, 2.43 M faces, 6.6 MB, 5 s. AC10061: 1,440 of 1,441 ids (1 has no mesh),
+31 fragments, 1.82 M faces, 5.7 MB, 2 s. Checked by decoding with `mito_cell_vis.meshfile` (face counts equal, bounds
+within 0.4 nm) and renders `outputs/<cell>/mito_all_layers/<cell>_whole_cell_meshfile.png`. Not yet tested in
+WebKnossos (user to test).
+
 ## 4. Decisions
 
 - 2026-11-26 (user): soma holes are filled by adding interior segments; a 3D voxel fill is also acceptable.

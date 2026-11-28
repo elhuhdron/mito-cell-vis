@@ -220,6 +220,11 @@ User prompts below are quoted verbatim from the session transcripts in
 - **Result** (`src/scripts/cell_mito_dataset.py`, about 1–2 min per cell): the cell and its mitos are each written
   as a tinted color mask and as a segmentation layer. The dataset opens as EM + cyan cell overlay + clickable mitos.
   The user reported that the whole-cell ad-hoc mesh took "a few minutes max, all good".
+- Follow-up (2026-11-28): "I had a request for the pre-computed meshes […] Can you add these for both cells and
+  I'll test that they work in webknossos?" Claude wrote a precomputed meshfile `whole_cell` for
+  `cell_<cell>_whole` by merging the existing per-supervoxel Draco meshes into one segment (no remeshing;
+  `src/scripts/whole_cell_meshfile.py`, a few seconds and ~6 MB per cell). Decoded and rendered for checking:
+  `outputs/<cell>/mito_all_layers/<cell>_whole_cell_meshfile.png`.
 - Claude checked the dataset itself before the user saw it:
   - no cell voxel lies outside the written boxes
   - read-back on a test slice equals the source segmentation (uint64 ids kept)
@@ -261,6 +266,7 @@ them into the deck repo rather than linking.
 | Mito close-up, dendrites | `…/mito/*_mitos_{oblique,xy,xz}_dendrites.png` | same |
 | Mitos in all layers (variant) | `outputs/GC5521/mito_all_layers/GC5521_mitos_{oblique,xy,xz}.png` (axon mitos visible) | `outputs/AC10061/mito_all_layers/AC10061_mitos_{oblique,xy,xz}.png` |
 | Inference boxes, all layers | `outputs/GC5521/mito_all_layers/boxes_all.png` | `outputs/AC10061/mito_all_layers/boxes_all.png` |
+| Whole-cell mesh (precomputed meshfile, decoded) | `outputs/GC5521/mito_all_layers/GC5521_whole_cell_meshfile.png` | `outputs/AC10061/mito_all_layers/AC10061_whole_cell_meshfile.png` |
 | Cell + mitos layers on EM (preview of the WebKnossos default view) | `outputs/GC5521/mito_all_layers/cell_mito_dataset_check.png` | — |
 | Soma mitos: before → after | `outputs/GC5521/mito/v1/GC5521_mitos_oblique.png` → `outputs/GC5521/mito/GC5521_mitos_oblique.png` | — |
 
@@ -294,8 +300,8 @@ Claude artifacts are private until the user shares them.
   segmentation (`mito_<cell>`, ids as in `objects.csv`).
 - **Swapped view:** switch on `mito_<cell>_mask` (magenta) and `cell_<cell>`, which gives clickable supervoxel ids
   and precomputed per-supervoxel meshes from the linked meshfile.
-- **Whole-cell 3D mesh:** switch on `cell_<cell>_whole` and compute an ad-hoc mesh. One click meshes the whole
-  cell in a few minutes (user).
+- **Whole-cell 3D mesh:** switch on `cell_<cell>_whole` and either load the precomputed mesh (meshfile
+  `whole_cell`, id 1) or compute an ad-hoc mesh (a few minutes, user).
 - **Why two forms of each:** WebKnossos shows only one segmentation layer at a time, so the cell and its mitos are
   each stored both as a color mask and as a segmentation layer.
 
