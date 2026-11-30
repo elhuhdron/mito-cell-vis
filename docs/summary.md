@@ -242,7 +242,12 @@ User prompts below are quoted verbatim from the session transcripts in
   (GC5521 axon, AC10061 400 µm arbor) the mitos are too small to see. It checked test frames, timed the render
   (~1 s per 4K frame on the CPU, < 1 min per movie with 16 workers) and checked decoded frames for compression
   artefacts and frame-to-frame jumps before reporting.
-- Result: two 30 s 1080p movies (7.3 and 7.4 MB) and three stills, `outputs/deck_media/` (Section 5).
+- First feedback from the user: "Can we speed the turntables up, maybe shorten to about 20 s each? [...] I don't like
+  the location for `S1_GC5521_dendrites.png` mostly because there are some floating supervoxels in the top left."
+  Claude re-rendered the movies 1.5× faster (20 s). It showed that the floating pieces came from clipping to a cube:
+  the same view without the clip has them joined to their branches. The new close-up is a different, less crowded
+  spot (36 µm from the soma) framed without clipping.
+- Result: two 20 s 1080p movies (6.2 MB each) and three stills, `outputs/deck_media/` (Section 5).
 
 ### 4.9 Honest limits and mistakes (good for a "what to watch for" slide)
 

@@ -200,7 +200,7 @@ def cmd_still(a):
 
     work = OUT / "work" / a.name
     clip = None
-    if a.shot == "box":
+    if a.shot == "box" and a.size_um > 0:
         c = vox_to_um(parse_vox(a.centre_vox))
         h = a.size_um / 2
         clip = (c[0] - h, c[0] + h, c[1] - h, c[1] + h, c[2] - h, c[2] + h)
@@ -211,6 +211,8 @@ def cmd_still(a):
     elif a.shot == "close":
         s = arbor_close_shot(scene, parse_vox(a.close_centre_vox), a.close_half_h_um)
         shot = Shot(s.focal, s.half_h, a.theta)
+    elif a.half_h_um:  # box: fixed framing around the centre (independent of the clip)
+        shot = Shot(tuple(vox_to_um(parse_vox(a.centre_vox))), a.half_h_um, a.theta)
     else:
         shot = fit_shot(scene["cell_pts"], aspect, theta=a.theta, margin=1.02)
     _init_worker(scene["cell_vtp"], scene["mito_vtp"])
@@ -260,10 +262,10 @@ def main():
             p.add_argument("--scale-bar-corner", choices=["left", "right"], default="left", help="lower left or right")
     m = sub.choices["movie"]
     m.add_argument("--fps", type=int, default=30)
-    m.add_argument("--rotate-s", type=float, default=20.0)
-    m.add_argument("--zoom-s", type=float, default=4.0)
-    m.add_argument("--hold-s", type=float, default=2.0)
-    m.add_argument("--kbps", type=int, default=2000, help="H.264 target bitrate (8 MB ≈ 32 s × 2000 kb/s)")
+    m.add_argument("--rotate-s", type=float, default=40 / 3)
+    m.add_argument("--zoom-s", type=float, default=8 / 3)
+    m.add_argument("--hold-s", type=float, default=4 / 3)
+    m.add_argument("--kbps", type=int, default=2500, help="H.264 target bitrate (6.2 MB ≈ 20 s × 2500 kb/s)")
     m.add_argument("--workers", type=int, default=16)
     m.add_argument("--threads", type=int, default=8, help="llvmpipe threads per worker")
     m.add_argument("--test-frames", help="comma-separated frame indices: render only these")
@@ -271,7 +273,9 @@ def main():
     s.add_argument("--shot", choices=["whole", "close", "box"], required=True)
     s.add_argument("--theta", type=float, default=0.0, help="turntable angle about z (deg) from the oblique view")
     s.add_argument("--centre-vox", help="box centre x,y,z mag-1 voxels (--shot box)")
-    s.add_argument("--size-um", type=float, default=30.0, help="box edge (--shot box)")
+    s.add_argument("--size-um", type=float, default=30.0, help="clip cube edge (--shot box); 0 = no clipping")
+    s.add_argument("--half-h-um", type=float, help="--shot box: frame this half-height around the centre instead of "
+                   "fitting the clipped cell")
     s.add_argument("--scale-bar-um", type=float)
     c = sub.choices["candidates"]
     c.add_argument("--size-um", type=float, default=30.0)
