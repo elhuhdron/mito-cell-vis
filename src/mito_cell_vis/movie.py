@@ -327,12 +327,13 @@ def draw_scale_bar(img: np.ndarray, half_h_um: float, length_um: float | None = 
 
 def encode_mp4(frame_glob_dir: Path, out_mp4: Path, fps: int = 30, bitrate_kbps: int = 2000,
                pattern: str = "%05d.png") -> None:
-    """H.264 (High, yuv420p, +faststart, no audio), two-pass at a target bitrate, with imageio-ffmpeg's ffmpeg."""
+    """H.264 (High, level 4.1, or 4.2 for 1080p above 30 fps; yuv420p, +faststart, no audio), two-pass at a target
+    bitrate, with imageio-ffmpeg's ffmpeg."""
     import imageio_ffmpeg
 
     ff = imageio_ffmpeg.get_ffmpeg_exe()
     common = ["-framerate", str(fps), "-i", str(frame_glob_dir / pattern), "-an", "-c:v", "libx264",
-              "-preset", "slow", "-profile:v", "high", "-level", "4.1", "-pix_fmt", "yuv420p",
+              "-preset", "slow", "-profile:v", "high", "-level", "4.2" if fps > 30 else "4.1", "-pix_fmt", "yuv420p",
               "-b:v", f"{bitrate_kbps}k", "-maxrate", f"{2 * bitrate_kbps}k", "-bufsize", f"{4 * bitrate_kbps}k"]
     log = frame_glob_dir / "x264_2pass"
     subprocess.run([ff, "-y", "-loglevel", "error", *common, "-pass", "1", "-passlogfile", str(log),

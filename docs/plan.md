@@ -302,6 +302,7 @@ Pillow (dynamic, from the parallel scale), H.264 two-pass at 2.5 Mb/s. 16 worker
 | `V1_GC5521_turntable_ipl.mp4` (+ `_poster.png`) | arbor (5th–95th percentile box of mito centres + 5 µm, framed for all angles, 94 µm high) → whole cell (209 µm) | 6.2 MB |
 | `V2_AC10061_turntable_ipl.mp4` (+ `_poster.png`) | primary dendrites at (20900, 30600, 3100), 44 µm high → whole cell (249 µm); scale bar lower right | 6.2 MB |
 | `V3_AC10061_flight_ipl.mp4` (+ `_poster.png`; extra, user 2026-11-30) | orthographic flight along the dendrite from end node 472556 (11806, 35205, 3024) to the soma, 228.5 µm, 20 s (16 s travel, 4 s zoom out), field 20 µm high | 6.4 MB |
+| `V3b_AC10061_flight_60fps_ipl.mp4` (+ `_poster.png`; extra, user) | as V3 at 60 fps, field 26 µm high | 6.4 MB |
 | `V4_AC10061_flight_first_person_ipl.mp4` (+ `_poster.png`; extra, user) | first-person (perspective) flight along the same path, 5 µm above the dendrite, climbing over crossing branches; rises at the soma; no scale bar | 6.4 MB |
 | `S1_GC5521_dendrites.png` | arbor 36 µm from the soma, centre (32044, 34614, 2644), field 22 µm high, **not clipped**, 5 µm bar | 1.3 MB |
 | `S1_GC5521_whole.png`, `S1_AC10061_whole.png` | whole cell, oblique, 50 µm bar | 0.2 MB each |
@@ -324,6 +325,13 @@ reflection, so the camera does not slow down near the ends.
 pulls back 10 µm while turning to the soma. A branch crossing 5 µm above the path filled the screen for ~5 frames
 (frame-difference spike 10× the median): the camera now keeps ≥ 2 µm from the cell's mesh vertices (lowest allowed
 height per sample, max filter ±8 µm, Gaussian σ 2 µm; up to 8.8 µm here). No scale bar in perspective.
+**Smoothness (user: V3 looks "slightly blurry and flashy", V4 not):** measured with optical flow (scikit-image
+`optical_flow_ilk`) and PSNR against the rendered frames. Not compression (V3 44.8 dB, V4 39.2, V1 36.6; edges kept),
+but uniform on-screen motion: in V3, 97 % of the content moves together at a median 27 px/frame (crosses the frame in
+2.4 s; rule of thumb ≥ 5–7 s), which smears on a sample-and-hold display when the eye tracks it and strobes for thin
+lines on white. V4 moves 21 px/frame but radially, slowly where the viewer looks; V1 6 px/frame. Fix **V3b**: 60 fps
++ field 26 µm → 10 px/frame at the same 2.5 Mb/s (6.4 MB, PSNR 43.6 dB; 1080p60 needs H.264 level 4.2). Motion blur
+(mean of frame pairs) gained only 0.9 dB at equal size, not used. Guideline for orthographic pans: ≲ 10 px/frame.
 Clipping a close-up to a cube (first `S1_GC5521_dendrites`, 25 µm cube at (31718, 33572, 2638)) leaves floating pieces
 where branches leave and re-enter the cube; the user disliked them, so close-ups are framed without clipping
 (`--size-um 0 --half-h-um`). Superseded files in `outputs/deck_media/previous/`.
