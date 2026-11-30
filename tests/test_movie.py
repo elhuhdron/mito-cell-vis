@@ -78,3 +78,18 @@ def test_flight_path_follows_path_and_ends_zoomed_out():
         assert np.isclose(d @ up, 0, atol=1e-6) and np.isclose(np.degrees(np.arccos(d[2])), 35)
     x = [sh.focal[0] for sh in shots]
     assert np.all(np.diff(x) >= -1e-6)  # moves forward only
+
+
+def test_first_person_climbs_over_obstacles_and_starts_moving():
+    from mito_cell_vis.movie import first_person_path
+
+    path = np.stack([np.linspace(0, 100, 401), np.zeros(401), np.zeros(401)], 1)
+    bar = np.stack([np.full(41, 50.0), np.linspace(-10, 10, 41), np.full(41, 5.0)], 1)  # crosses 5 µm above at x=50
+    shots = first_person_path(path, (0, 0, 1), fps=30, travel_s=6, end_s=2, height_um=5, stop_before_um=20,
+                              obstacles=bar, clearance_um=2)
+    pos = np.array([sh.position for sh in shots[: 6 * 30]])
+    near = np.abs(pos[:, 0] - 50) < 1
+    assert near.any() and np.all(pos[near, 2] >= 7 - 1e-6)  # over the bar with >= 2 µm clearance
+    assert np.isclose(pos[0, 2], 5, atol=0.05)  # normal height away from it
+    step = np.linalg.norm(np.diff(pos, axis=0), axis=1)
+    assert step[0] > 0 and np.all(step > 0)  # no stalls (continuous interpolation)

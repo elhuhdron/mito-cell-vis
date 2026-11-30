@@ -10,7 +10,8 @@ Subcommands (all positions are mag-1 voxels, x y z):
   movie      turntable about z at a close shot (first frame = oblique view), zoom out to the whole cell, hold, zoom
              back in (loops). Frames rendered in parallel worker processes, then H.264 two-pass.
              --test-frames i,j,... renders only those frames (plus the timing) for a check.
-  flight     tracking shot along the skeleton path from an end node (--tip-vox) to the soma, then zoom out at the soma
+  flight     along the skeleton path from an end node (--tip-vox) to the soma: orthographic tracking shot, then zoom out
+             at the soma; or --mode first_person: perspective flight just above the neurite, rising at the soma
   still      one PNG: --shot whole | close (as the movie's close shot) | box (clip to a cube --centre-vox, --size-um)
   candidates prints mito-dense cubes away from the soma (for choosing a close-up)
 
@@ -126,6 +127,8 @@ def render_shot(shot, scale_bar_um=None, corner="left") -> tuple[np.ndarray, flo
     set_camera(_PL, shot)
     _PL.render()
     img = downsample(_PL.screenshot(return_img=True)[..., :3], SS)
+    if shot.position is not None:  # perspective: no single scale, so no scale bar
+        return img, None
     return draw_scale_bar(img, shot.half_h, scale_bar_um, corner)
 
 
@@ -179,7 +182,7 @@ def render_movie(a, scene, shots, meta, t0):
             lengths.update(L)
     dt = time.time() - t1
     print(f"rendered {len(idx)} frames with {nw} workers x {a.threads} threads in {dt:.0f} s")
-    bars = sorted(set(lengths.values()))
+    bars = sorted({v for v in lengths.values() if v is not None})
     meta = dict(cell=a.cell, variant=a.variant, frames=len(shots), fps=a.fps, duration_s=len(shots) / a.fps,
                 **meta, scale_bars_um=bars, scale_bar_corner=a.scale_bar_corner, n_mitos=scene["n_mitos"],
                 render_s=round(dt), window=WIN, supersampling=SS)
@@ -231,7 +234,7 @@ def skeleton_path_to_soma(cell: str, tip_vox) -> tuple[np.ndarray, np.ndarray, d
 
 
 def cmd_flight(a):
-    from mito_cell_vis.movie import OBLIQUE, flight_path, plane_normal
+    from mito_cell_vis.movie import OBLIQUE, first_person_path, flight_path, plane_normal
 
     t0 = time.time()
     scene = build_scene(a.cell, a.variant, OUT / "work" / a.name)
@@ -240,14 +243,31 @@ def cmd_flight(a):
     normal = plane_normal(nodes[np.linalg.norm(nodes - soma, axis=1) < a.plane_radius_um])
     if normal @ OBLIQUE < 0:  # camera on the same side of the layer as in the oblique renders
         normal = -normal
-    shots = flight_path(path, normal, fps=a.fps, hold_s=a.hold_s, travel_s=a.travel_s, end_s=a.end_s,
-                        half_h=a.half_h_um, end_half_h=a.end_half_h_um, tilt_deg=a.tilt_deg, dir_sigma_um=a.dir_sigma_um)
+    if a.mode == "first_person":  # camera above the neurite on the same side as the orthographic views' camera
+        import pyvista as pv
+
+        obstacles = np.vstack([pv.read(scene["cell_vtp"]).points, pv.read(scene["mito_vtp"]).points])
+        shots = first_person_path(path, -normal, fps=a.fps, travel_s=a.travel_s, end_s=a.end_s,
+                                  height_um=a.height_um, ahead_um=a.ahead_um, view_angle=a.view_angle,
+                                  obstacles=obstacles, clearance_um=a.clearance_um)
+        arc, hh = first_person_path.heights
+        up_ = hh > a.height_um + 0.1
+        print(f"camera height {a.height_um}-{hh.max():.1f} µm; raised along {up_.mean() * 100:.0f} % of the path")
+    else:
+        shots = flight_path(path, normal, fps=a.fps, hold_s=a.hold_s, travel_s=a.travel_s, end_s=a.end_s,
+                            half_h=a.half_h_um, end_half_h=a.end_half_h_um, tilt_deg=a.tilt_deg,
+                            dir_sigma_um=a.dir_sigma_um)
     print(f"scene {time.time() - t0:.0f} s; path {info['path_um']} µm from node {info['tip_node']}; layer normal "
           f"{normal.round(3)}; {len(shots)} frames = {len(shots) / a.fps:.1f} s; mean speed "
           f"{info['path_um'] / a.travel_s:.1f} µm/s")
-    meta = dict(kind="flight", **info, normal=normal.round(4).tolist(), hold_s=a.hold_s, travel_s=a.travel_s,
-                end_s=a.end_s, half_h_um=a.half_h_um, end_half_h_um=a.end_half_h_um, tilt_deg=a.tilt_deg,
-                dir_sigma_um=a.dir_sigma_um)
+    meta = dict(kind=f"flight ({a.mode})", **info, normal=normal.round(4).tolist(), hold_s=a.hold_s,
+                travel_s=a.travel_s, end_s=a.end_s)
+    if a.mode == "first_person":
+        meta.update(height_um=a.height_um, max_height_um=round(float(hh.max()), 1), ahead_um=a.ahead_um,
+                    view_angle=a.view_angle, clearance_um=a.clearance_um)
+    else:
+        meta.update(half_h_um=a.half_h_um, end_half_h_um=a.end_half_h_um, tilt_deg=a.tilt_deg,
+                    dir_sigma_um=a.dir_sigma_um)
     render_movie(a, scene, shots, meta, t0)
 
 
@@ -327,9 +347,16 @@ def main():
         m.add_argument("--test-frames", help="comma-separated frame indices: render only these")
     f = sub.choices["flight"]
     f.add_argument("--tip-vox", required=True, help="x,y,z mag-1 voxels near the skeleton end node to start from")
-    f.add_argument("--hold-s", type=float, default=1.0)
-    f.add_argument("--travel-s", type=float, default=15.0)
-    f.add_argument("--end-s", type=float, default=4.0, help="zoom out at the soma")
+    f.add_argument("--mode", choices=["tracking", "first_person"], default="tracking",
+                   help="orthographic tracking shot (scale bar) or perspective first-person flight (no scale bar)")
+    f.add_argument("--hold-s", type=float, default=0.0, help="tracking: hold at the start")
+    f.add_argument("--travel-s", type=float, default=16.0)
+    f.add_argument("--height-um", type=float, default=5.0, help="first_person: height above the neurite")
+    f.add_argument("--clearance-um", type=float, default=2.0,
+                   help="first_person: minimum distance from the camera to the cell's mesh vertices (climbs over)")
+    f.add_argument("--ahead-um", type=float, default=10.0, help="first_person: look-at distance along the path")
+    f.add_argument("--view-angle", type=float, default=60.0, help="first_person: vertical field of view (deg)")
+    f.add_argument("--end-s", type=float, default=4.0, help="zoom out (tracking) / rise (first_person) at the soma")
     f.add_argument("--half-h-um", type=float, default=10.0)
     f.add_argument("--end-half-h-um", type=float, default=30.0)
     f.add_argument("--tilt-deg", type=float, default=35.0, help="view angle from the layer normal")

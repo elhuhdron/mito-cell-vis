@@ -49,6 +49,8 @@ class Shot:
     theta: float = 0.0
     direction: tuple[float, float, float] | None = None
     up: tuple[float, float, float] | None = None
+    position: tuple[float, float, float] | None = None  # set: perspective camera at ``position`` looking at ``focal``
+    view_angle: float = 30.0  # vertical, degrees (perspective only)
 
 
 def fit_shot(pts: np.ndarray, aspect: float, theta: float = 0.0, margin: float = 1.06) -> Shot:
@@ -127,23 +129,42 @@ def plane_normal(pts: np.ndarray) -> np.ndarray:
     return np.linalg.eigh(c.T @ c)[1][:, 0]
 
 
-def flight_path(path_um: np.ndarray, normal, *, fps: int = 30, hold_s: float = 1.0, travel_s: float = 15.0,
-                ramp_s: float = 1.5, end_s: float = 3.0, half_h: float = 10.0, end_half_h: float = 30.0,
+def smooth_path(q: np.ndarray, sigma: float) -> np.ndarray:
+    """Gaussian smoothing (``sigma`` in samples) along a polyline, with point-reflected padding at both ends, so that
+    straight ends stay straight and the end points keep their speed (no slow-down at the ends, unlike constant
+    padding)."""
+    from scipy.ndimage import gaussian_filter1d
+
+    q = np.asarray(q, float)
+    k = min(int(4 * sigma) + 1, len(q) - 1)
+    ext = np.vstack([2 * q[0] - q[1 : k + 1][::-1], q, 2 * q[-1] - q[-k - 1 : -1][::-1]])
+    return gaussian_filter1d(ext, sigma, axis=0, mode="nearest")[k : k + len(q)]
+
+
+def _interp_rows(arc: np.ndarray, a: np.ndarray, s: float) -> np.ndarray:
+    """Row of ``a`` linearly interpolated at arc length ``s`` (continuous, so slow camera moves do not stutter)."""
+    return np.array([np.interp(s, arc, a[:, k]) for k in range(a.shape[1])])
+
+
+def _unit(v):
+    return v / np.linalg.norm(v)
+
+
+def flight_path(path_um: np.ndarray, normal, *, fps: int = 30, hold_s: float = 0.0, travel_s: float = 16.0,
+                ramp_s: float = 1.5, end_s: float = 4.0, half_h: float = 10.0, end_half_h: float = 30.0,
                 tilt_deg: float = 35.0, focal_sigma_um: float = 4.0, dir_sigma_um: float = 35.0,
                 step_um: float = 0.25) -> list[Shot]:
-    """Orthographic tracking shot along ``path_um`` (µm, start -> end): hold at the start, travel along the path with a
-    trapezoidal speed profile, then zoom out from ``half_h`` to ``end_half_h`` at the end.
+    """Orthographic tracking shot along ``path_um`` (µm, start -> end): optional hold at the start, travel along the
+    path with a trapezoidal speed profile, then zoom out from ``half_h`` to ``end_half_h`` at the end.
 
     The camera looks at the (Gaussian-smoothed) path point from ``tilt_deg`` off ``normal`` (the layer normal), tilted
     sideways to the travel direction, with the smoothed travel direction (projected into the layer) pointing right on
     screen. The normal's sign decides which side of the layer the camera is on.
     """
-    from scipy.ndimage import gaussian_filter1d
-
     q, arc = resample_path(path_um, step_um)
-    f = gaussian_filter1d(q, focal_sigma_um / step_um, axis=0, mode="nearest")
-    t = np.gradient(gaussian_filter1d(q, dir_sigma_um / step_um, axis=0, mode="nearest"), axis=0)
-    n = np.asarray(normal, float) / np.linalg.norm(normal)
+    f = smooth_path(q, focal_sigma_um / step_um)
+    t = np.gradient(smooth_path(q, dir_sigma_um / step_um), axis=0)
+    n = _unit(np.asarray(normal, float))
     t -= np.outer(t @ n, n)
     t /= np.linalg.norm(t, axis=1, keepdims=True)
     side = np.cross(n, t)
@@ -152,20 +173,97 @@ def flight_path(path_um: np.ndarray, normal, *, fps: int = 30, hold_s: float = 1
     up = np.cross(t, d)  # so that screen-right = cross(d, up) = t
 
     def at(s_um, h):
-        i = int(np.clip(np.searchsorted(arc, s_um), 0, len(arc) - 1))
-        return Shot(tuple(f[i]), float(h), 0.0, tuple(d[i]), tuple(up[i]))
+        dd = _unit(_interp_rows(arc, d, s_um))
+        return Shot(tuple(_interp_rows(arc, f, s_um)), float(h), 0.0, tuple(dd), tuple(_interp_rows(arc, up, s_um)))
 
     shots = [at(0.0, half_h)] * round(hold_s * fps)
     nt = round(travel_s * fps)
-    shots += [at(ramp_angle((k + 1) / fps, travel_s, ramp_s, total_deg=arc[-1]), half_h) for k in range(nt)]
+    shots += [at(ramp_angle(k / fps, travel_s, ramp_s, total_deg=arc[-1]), half_h) for k in range(nt)]
     ne = round(end_s * fps)
     shots += [at(arc[-1], float(np.exp(np.log(half_h) + smoothstep((k + 1) / ne) * np.log(end_half_h / half_h))))
               for k in range(ne)]
     return shots
 
 
+def first_person_path(path_um: np.ndarray, above, *, fps: int = 30, travel_s: float = 16.0, ramp_s: float = 1.5,
+                      end_s: float = 4.0, height_um: float = 5.0, ahead_um: float = 10.0, sigma_um: float = 6.0,
+                      stop_before_um: float = 30.0, end_height_um: float = 20.0, end_back_um: float = 10.0,
+                      view_angle: float = 60.0, step_um: float = 0.25, obstacles: np.ndarray | None = None,
+                      clearance_um: float = 2.0, max_height_um: float = 15.0, anticipate_um: float = 8.0
+                      ) -> list[Shot]:
+    """Perspective first-person flight along ``path_um`` (µm, start -> end, e.g. tip -> soma centre).
+
+    The camera flies ``height_um`` above the smoothed path, on the ``above`` side (a unit vector, e.g. the layer
+    normal), looking at the path point ``ahead_um`` further on, so the neurite comes towards the camera and passes
+    below it; screen-up = ``above`` (no roll). The flight stops ``stop_before_um`` before the path end (the soma centre;
+    flying on would take the camera through the thick primary dendrite and the soma), then the camera rises by
+    ``end_height_um`` and pulls back ``end_back_um`` while turning to look at the path end.
+
+    With ``obstacles`` (points, µm; e.g. the cell's mesh vertices), the height is raised wherever the camera would come
+    closer than ``clearance_um`` to them (other branches crossing above the path): per path sample, the lowest height
+    from ``height_um`` up to ``max_height_um`` that keeps the clearance, then a running maximum over
+    ±``anticipate_um`` (climb before, descend after) and Gaussian smoothing.
+    """
+    from scipy.ndimage import gaussian_filter1d, maximum_filter1d
+
+    q, arc = resample_path(path_um, step_um)
+    p = smooth_path(q, sigma_um / step_um)
+    n = _unit(np.asarray(above, float))
+    s_stop = max(arc[-1] - stop_before_um, 0.0)
+    h = np.full(len(arc), float(height_um))
+    if obstacles is not None:
+        from scipy.spatial import cKDTree
+
+        tree = cKDTree(np.asarray(obstacles, float))
+        grid = np.arange(height_um, max_height_um + 1e-9, 0.25)
+        dist = tree.query((p[:, None, :] + grid[None, :, None] * n).reshape(-1, 3))[0].reshape(len(p), len(grid))
+        ok = dist >= clearance_um
+        h = np.where(ok.any(1), grid[np.argmax(ok, 1)], max_height_um)
+        w = int(round(anticipate_um / step_um))
+        # sigma = w / 4: the max-filter plateau (2w wide) keeps its full height at the obstacle after smoothing
+        h = gaussian_filter1d(maximum_filter1d(h, 2 * w + 1, mode="nearest"), w / 4, mode="nearest")
+    hp = p + h[:, None] * n
+    first_person_path.heights = (arc, h)  # for checks and the log
+
+    def pos(s):
+        return _interp_rows(arc, hp, s)
+
+    def tgt(s):
+        return _interp_rows(arc, p, min(s + ahead_um, arc[-1]))
+
+    def shot(c, x):
+        return Shot(tuple(x), 0.0, 0.0, tuple(_unit(x - c)), tuple(n), position=tuple(c), view_angle=view_angle)
+
+    nt = round(travel_s * fps)
+    shots = []
+    for k in range(nt):
+        s = ramp_angle(k / fps, travel_s, ramp_s, total_deg=s_stop)
+        shots.append(shot(pos(s), tgt(s)))
+    c0, x0 = pos(s_stop), tgt(s_stop)
+    x1 = p[-1]
+    fwd = x1 - c0
+    fwd = _unit(fwd - (fwd @ n) * n)
+    c1 = c0 + end_height_um * n - end_back_um * fwd
+    ne = round(end_s * fps)
+    for k in range(ne):
+        w = float(smoothstep((k + 1) / ne))
+        shots.append(shot((1 - w) * c0 + w * c1, (1 - w) * x0 + w * x1))
+    return shots
+
+
 def set_camera(pl, shot: Shot, depth: float = 2000.0) -> None:
-    """Point a PyVista plotter's orthographic camera at ``shot``."""
+    """Point a PyVista plotter's camera at ``shot`` (orthographic, or perspective if ``shot.position`` is set)."""
+    if shot.position is not None:
+        c = np.asarray(shot.focal, float)
+        pos = np.asarray(shot.position, float)
+        _, up = screen_axes(c - pos, shot.up)
+        pl.disable_parallel_projection()
+        pl.camera.position = pos
+        pl.camera.focal_point = c
+        pl.camera.up = up
+        pl.camera.view_angle = shot.view_angle
+        pl.camera.clipping_range = (0.05, 1000.0)  # µm; near objects pass right below the camera
+        return
     if shot.direction is not None:
         d = np.asarray(shot.direction, float) / np.linalg.norm(shot.direction)
         _, up = screen_axes(d, shot.up)

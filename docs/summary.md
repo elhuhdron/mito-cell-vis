@@ -254,6 +254,13 @@ User prompts below are quoted verbatim from the session transcripts in
   dives 120 µm in depth to the volume edge) and made a tracking shot along it: 20 s, field 20 µm high, ending in a
   zoom out at the soma. It measured the camera's turning rate and smoothed the direction until the view turned at
   most 18°/s.
+- Follow-up: "there's a pause and then a jump in the very beginning. Can you fix that? Can you try another version
+  that's done in full flight mode, i.e., from a first person point of view flying along the top of the neurite and
+  seeing it come towards the camera and then pass below?" Claude found the cause in the frame-to-frame differences
+  (the camera snapped to 0.25 µm path samples, so at low speed it moved every other frame) and made the camera move
+  continuously from the first frame. For the first-person version, the same check showed the camera flying through a
+  branch that crosses above the path; the camera now climbs over anything closer than 2 µm, and the flight ends
+  30 µm before the soma with a rise to look down at it.
 
 ### 4.9 Honest limits and mistakes (good for a "what to watch for" slide)
 
@@ -293,7 +300,7 @@ them into the deck repo rather than linking.
 | Whole-cell mesh (precomputed meshfile, decoded) | `outputs/GC5521/mito_all_layers/GC5521_whole_cell_meshfile.png` | `outputs/AC10061/mito_all_layers/AC10061_whole_cell_meshfile.png` |
 | Cell + mitos layers on EM (preview of the WebKnossos default view) | `outputs/GC5521/mito_all_layers/cell_mito_dataset_check.png` | — |
 | Soma mitos: before → after | `outputs/GC5521/mito/v1/GC5521_mitos_oblique.png` → `outputs/GC5521/mito/GC5521_mitos_oblique.png` | — |
-| **Deck media** (movies + stills, 1080p, white background, IPL mitos; captions in `outputs/deck_media/README.md`) | `outputs/deck_media/V1_GC5521_turntable_ipl.mp4` (+ `_poster.png`), `S1_GC5521_dendrites.png`, `S1_GC5521_whole.png` | `outputs/deck_media/V2_AC10061_turntable_ipl.mp4` (+ `_poster.png`), `S1_AC10061_whole.png`; extra: `V3_AC10061_flight_ipl.mp4` (flight along a dendrite to the soma) |
+| **Deck media** (movies + stills, 1080p, white background, IPL mitos; captions in `outputs/deck_media/README.md`) | `outputs/deck_media/V1_GC5521_turntable_ipl.mp4` (+ `_poster.png`), `S1_GC5521_dendrites.png`, `S1_GC5521_whole.png` | `outputs/deck_media/V2_AC10061_turntable_ipl.mp4` (+ `_poster.png`), `S1_AC10061_whole.png`; extra: `V3_AC10061_flight_ipl.mp4` (flight along a dendrite to the soma), `V4_AC10061_flight_first_person_ipl.mp4` (the same, first person) |
 
 ### Interactive pages
 

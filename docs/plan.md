@@ -301,7 +301,8 @@ Pillow (dynamic, from the parallel scale), H.264 two-pass at 2.5 Mb/s. 16 worker
 |---|---|---|
 | `V1_GC5521_turntable_ipl.mp4` (+ `_poster.png`) | arbor (5th–95th percentile box of mito centres + 5 µm, framed for all angles, 94 µm high) → whole cell (209 µm) | 6.2 MB |
 | `V2_AC10061_turntable_ipl.mp4` (+ `_poster.png`) | primary dendrites at (20900, 30600, 3100), 44 µm high → whole cell (249 µm); scale bar lower right | 6.2 MB |
-| `V3_AC10061_flight_ipl.mp4` (+ `_poster.png`; extra, user 2026-11-30) | flight along the dendrite from end node 472556 (11806, 35205, 3024) to the soma, 228.5 µm, 20 s (1 s hold, 15 s travel, 4 s zoom out), field 20 µm high | 6.4 MB |
+| `V3_AC10061_flight_ipl.mp4` (+ `_poster.png`; extra, user 2026-11-30) | orthographic flight along the dendrite from end node 472556 (11806, 35205, 3024) to the soma, 228.5 µm, 20 s (16 s travel, 4 s zoom out), field 20 µm high | 6.4 MB |
+| `V4_AC10061_flight_first_person_ipl.mp4` (+ `_poster.png`; extra, user) | first-person (perspective) flight along the same path, 5 µm above the dendrite, climbing over crossing branches; rises at the soma; no scale bar | 6.4 MB |
 | `S1_GC5521_dendrites.png` | arbor 36 µm from the soma, centre (32044, 34614, 2644), field 22 µm high, **not clipped**, 5 µm bar | 1.3 MB |
 | `S1_GC5521_whole.png`, `S1_AC10061_whole.png` | whole cell, oblique, 50 µm bar | 0.2 MB each |
 
@@ -314,6 +315,15 @@ within 200 µm of the soma; ≈ z for AC10061), screen-right = travel direction 
 with σ = 35 µm (σ = 15 µm turned the view at up to 50°/s; 35 µm keeps it ≤ 18°/s). Chosen path: of AC10061's long
 tip-to-soma paths, 228 µm, flat (16 µm change in depth) and with the most mitos within 1.5 µm (~200); the longest
 paths (545 µm) belong to the process that dives ~120 µm in depth to the volume edge.
+Fixes after the user's check ("a pause and then a jump in the very beginning"): no hold; camera parameters interpolated
+continuously along the path (snapping to 0.25 µm samples made slow moves stutter); smoothing pads the path by point
+reflection, so the camera does not slow down near the ends.
+**First person** (`--mode first_person`, `movie.first_person_path`): perspective camera 5 µm above the smoothed path
+(σ = 6 µm) on the side of the orthographic views' camera, looking 10 µm ahead, screen-up = that side (no roll); stops
+30 µm before the soma centre (flying on went through the thick primary dendrite and its mitos), then rises 20 µm and
+pulls back 10 µm while turning to the soma. A branch crossing 5 µm above the path filled the screen for ~5 frames
+(frame-difference spike 10× the median): the camera now keeps ≥ 2 µm from the cell's mesh vertices (lowest allowed
+height per sample, max filter ±8 µm, Gaussian σ 2 µm; up to 8.8 µm here). No scale bar in perspective.
 Clipping a close-up to a cube (first `S1_GC5521_dendrites`, 25 µm cube at (31718, 33572, 2638)) leaves floating pieces
 where branches leave and re-enter the cube; the user disliked them, so close-ups are framed without clipping
 (`--size-um 0 --half-h-um`). Superseded files in `outputs/deck_media/previous/`.
