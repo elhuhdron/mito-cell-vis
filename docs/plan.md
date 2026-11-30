@@ -84,7 +84,7 @@ Status: todo / working / done. Package code in `src/mito_cell_vis/`, entry point
 | 2 | Cell geometry: meshes per cell | working | `src/scripts/cell_segments.py`, `src/scripts/cell_cleanup.py` | From the meshfile, per segment, combined per tree (`outputs/<nml>/<tree>_segments*.vtp` in µm + `_segment_id_lut*.npy`). The segmentation is blockwise (512³ mag-1 voxels): large objects are cut at block faces. `cell_cleanup.py`: block-face check (`qc.py`), `--exclude` ids, soma fill (`fill.py`). See "Stage 2" below. |
 | 3 | Mitochondria per cell | done (GC5521) | `mito_boxes.py`, `predict_boxes.py` (organelles), `mito_instances.py`, `mito_assemble.py`, `mito_meshes.py` | Per-cell export from the user's NMLs, run on this node. See "Stage 3" below. |
 | 4 | Layer context | todo | – | Layer boundary surfaces or a coloured EM slice behind the cells, from v4. |
-| 5 | Rendering: stills, then movies or interactive views | working | – | PyVista/VTK offscreen (OSMesa). Claude can look at rendered PNGs itself. WebKnossos views need user screenshots. |
+| 5 | Rendering: stills, then movies or interactive views | working | `src/scripts/deck_media.py` | PyVista/VTK offscreen (OSMesa). Claude can look at rendered PNGs itself. WebKnossos views need user screenshots. Deck movies and stills: see "Deck media" below. |
 
 ### Stage 0: environment (done 2026-11-26)
 
@@ -287,6 +287,26 @@ GC5521: 3,826 ids, 20 fragments, 2.43 M faces, 6.6 MB, 5 s. AC10061: 1,440 of 1,
 within 0.4 nm) and renders `outputs/<cell>/mito_all_layers/<cell>_whole_cell_meshfile.png`. User check (2026-11-28):
 the precomputed meshes work in WebKnossos ("looks great").
 
+### Deck media (2026-11-30, request `~/gits/mito-slides/docs/media-request.md`)
+
+Movies and stills for the group-meeting deck, from the existing meshes (IPL mitos, soma mitos omitted), in
+`outputs/deck_media/` with a `README.md` (one line per file, for captions and caveats). `src/scripts/deck_media.py`
+(`mito_cell_vis.movie`, tests `tests/test_movie.py`): orthographic camera along the oblique direction, z down on
+screen; turntable = one turn about z at a close shot (first frame = poster = oblique view), then zoom out to the whole
+cell, hold, zoom back in (30 s, loops). Rendered at 3840 × 2160 and box-filtered to 1920 × 1080, scale bar drawn with
+Pillow (dynamic, from the parallel scale), H.264 two-pass at 2 Mb/s. 16 worker processes × 8 llvmpipe threads:
+900 frames in 30–51 s, encoding 5 s.
+
+| File | Shot | Size |
+|---|---|---|
+| `V1_GC5521_turntable_ipl.mp4` (+ `_poster.png`) | arbor (5th–95th percentile box of mito centres + 5 µm, framed for all angles, 94 µm high) → whole cell (209 µm) | 7.3 MB |
+| `V2_AC10061_turntable_ipl.mp4` (+ `_poster.png`) | primary dendrites at (20900, 30600, 3100), 44 µm high → whole cell (249 µm); scale bar lower right | 7.4 MB |
+| `S1_GC5521_dendrites.png` | 25 µm cube at (31718, 33572, 2638), 326 mitos, 5 µm bar | 0.6 MB |
+| `S1_GC5521_whole.png`, `S1_AC10061_whole.png` | whole cell, oblique, 50 µm bar | 0.2 MB each |
+
+The U2 WebKnossos captures are the user's. Frame-to-frame differences show no popping from the unsorted translucent
+cell surface (no depth peeling). Frames kept in `outputs/deck_media/work/<name>/frames/` (0.8 GB) for re-encoding.
+
 ## 4. Decisions
 
 - 2026-11-26 (user): soma holes are filled by adding interior segments; a 3D voxel fill is also acceptable.
@@ -321,6 +341,7 @@ One row per approach. Record the packages and versions used.
 | 2026-11-27 | Mitos + see-through cell: scikit-image 0.26.0 marching cubes of Gaussian-smoothed masks (mag 1), VTK quadric decimation 80 %; PyVista 0.49.3 / vtk-osmesa 9.3.1, cell opacity 0.22 | GC5521, 2,761 mitos (4.2 M faces), full cell and dendrite close-up | **Depth peeling with vtk-osmesa drops translucent geometry entirely** (0 pixels): render without it (opaque first, VTK default ordering). Renders ~30 s. | `outputs/GC5521/mito/GC5521_mitos_*.png` (`src/scripts/mito_meshes.py`) |
 | 2026-11-27 | WebKnossos dataset with cell + mitos together (`cell_mito_dataset.py`; webknossos 4.3.3, zarr3): uint8 color masks with `defaultViewConfiguration` tints next to segmentation layers, since WebKnossos shows one segmentation layer at a time | GC5521, AC10061 (all-layer mitos) | Written and checked numerically and on a matplotlib preview slice; user: whole-cell ad-hoc mesh in a few minutes, "all good". | `/data/outputs/2026-11-27-mcv-mito-<cell>-all-layers/<cell>_cell_mito(_view)`, `outputs/GC5521/mito_all_layers/cell_mito_dataset_check.png` |
 | 2026-11-27 | HTML viewer with mitos (`cell_web_viewer.py --mitos`), mitos decimated further (85 %) | GC5521: cell 0.50 M + mitos 0.63 M faces | 9.4 MB page; cell solid / see-through / hidden, mitos toggle, click → mito id (layer `mito_GC5521`), volume, position. JS syntax checked with node; not opened in a browser by Claude. | `outputs/GC5521/GC5521_cell_mitos.html` |
+| 2026-11-30 | Movies for the deck: PyVista 0.49.3 / vtk-osmesa 9.3.1 frames (orthographic, 2× supersampled, numpy box filter), Pillow 13.0.0 scale bar, ffmpeg 9.0.2 (imageio-ffmpeg 0.8.1) libx264 two-pass | GC5521, AC10061 (IPL mitos): turntable + zoom out/in, 30 s, 1080p; 3 stills | ~1 s per 4K frame per worker; 900 frames in < 1 min with 16 workers; 7.3 / 7.4 MB at 2 Mb/s, compression artefacts not visible on decoded frames. AC10061 mitos are thin and show as streaks even at a 44 µm field. | `outputs/deck_media/` (`src/scripts/deck_media.py`) |
 
 ## 6. Open questions
 

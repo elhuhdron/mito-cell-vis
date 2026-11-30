@@ -232,6 +232,18 @@ User prompts below are quoted verbatim from the session transcripts in
   - the cell-mito volume equals the export
   - a matplotlib preview of the default view (`outputs/GC5521/mito_all_layers/cell_mito_dataset_check.png`)
 
+### 4.10 Movies for the deck (2026-11-30)
+
+- The deck project wrote a media request with specs; the user's prompt: "Please refer to
+  ~/gits/mito-slides/docs/media-request.md for a prompt and request for media for a presentation covering this
+  project. If there are questions or unclarities, please ask before proceeding. Otherwise generate all of them except
+  the U2_* as I understand these are screen captures that I need to generated."
+- Claude chose a turntable at the dendritic arbor followed by a zoom out to the whole cell, since at whole-cell scale
+  (GC5521 axon, AC10061 400 µm arbor) the mitos are too small to see. It checked test frames, timed the render
+  (~1 s per 4K frame on the CPU, < 1 min per movie with 16 workers) and checked decoded frames for compression
+  artefacts and frame-to-frame jumps before reporting.
+- Result: two 30 s 1080p movies (7.3 and 7.4 MB) and three stills, `outputs/deck_media/` (Section 5).
+
 ### 4.9 Honest limits and mistakes (good for a "what to watch for" slide)
 
 - **What Claude cannot see:**
@@ -270,6 +282,7 @@ them into the deck repo rather than linking.
 | Whole-cell mesh (precomputed meshfile, decoded) | `outputs/GC5521/mito_all_layers/GC5521_whole_cell_meshfile.png` | `outputs/AC10061/mito_all_layers/AC10061_whole_cell_meshfile.png` |
 | Cell + mitos layers on EM (preview of the WebKnossos default view) | `outputs/GC5521/mito_all_layers/cell_mito_dataset_check.png` | — |
 | Soma mitos: before → after | `outputs/GC5521/mito/v1/GC5521_mitos_oblique.png` → `outputs/GC5521/mito/GC5521_mitos_oblique.png` | — |
+| **Deck media** (movies + stills, 1080p, white background, IPL mitos; captions in `outputs/deck_media/README.md`) | `outputs/deck_media/V1_GC5521_turntable_ipl.mp4` (+ `_poster.png`), `S1_GC5521_dendrites.png`, `S1_GC5521_whole.png` | `outputs/deck_media/V2_AC10061_turntable_ipl.mp4` (+ `_poster.png`), `S1_AC10061_whole.png` |
 
 ### Interactive pages
 
@@ -336,4 +349,5 @@ Project size: 24 commits, about 3,100 lines (package, scripts, viewer template, 
 - Removing merger segments leaves small gaps in the cell surface: about 2 µm in one AC10061 dendrite, and one
   branch tip is separated.
 - Soma mitos are omitted on purpose, because the soma is outside the model's training domain.
-- Not done yet: layer context in renders (stage 4 in the plan), movies, and a rule for multi-cell mergers.
+- Not done yet: layer context in renders (stage 4 in the plan) and a rule for multi-cell mergers.
+- The movies are rendered offline from the meshes (`src/scripts/deck_media.py`), not recorded from the interactive page.
