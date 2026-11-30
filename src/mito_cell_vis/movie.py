@@ -41,11 +41,14 @@ def screen_axes(direction, up=UP) -> tuple[np.ndarray, np.ndarray]:
 
 @dataclass(frozen=True)
 class Shot:
-    """An orthographic camera: look at ``focal`` along ``view_direction(theta)``, ``half_h`` µm above and below it."""
+    """An orthographic camera: look at ``focal`` along ``view_direction(theta)``, ``half_h`` µm above and below it.
+    If ``direction`` and ``up`` are given they override ``theta`` (free camera, e.g. a flight along a path)."""
 
     focal: tuple[float, float, float]
     half_h: float
     theta: float = 0.0
+    direction: tuple[float, float, float] | None = None
+    up: tuple[float, float, float] | None = None
 
 
 def fit_shot(pts: np.ndarray, aspect: float, theta: float = 0.0, margin: float = 1.06) -> Shot:
@@ -110,10 +113,65 @@ def turntable_zoom_path(close: Shot, wide: Shot, fps: int = 30, rotate_s: float 
     return shots
 
 
+def resample_path(pts: np.ndarray, step: float) -> tuple[np.ndarray, np.ndarray]:
+    """Polyline (n, 3) -> points every ``step`` (same units) along it, and their arc length."""
+    pts = np.asarray(pts, float)
+    a = np.r_[0.0, np.cumsum(np.linalg.norm(np.diff(pts, axis=0), axis=1))]
+    s = np.r_[np.arange(0.0, a[-1], step), a[-1]]
+    return np.stack([np.interp(s, a, pts[:, k]) for k in range(3)], 1), s
+
+
+def plane_normal(pts: np.ndarray) -> np.ndarray:
+    """Unit normal of the best-fit plane through ``pts`` (smallest principal axis)."""
+    c = np.asarray(pts, float) - np.mean(pts, 0)
+    return np.linalg.eigh(c.T @ c)[1][:, 0]
+
+
+def flight_path(path_um: np.ndarray, normal, *, fps: int = 30, hold_s: float = 1.0, travel_s: float = 15.0,
+                ramp_s: float = 1.5, end_s: float = 3.0, half_h: float = 10.0, end_half_h: float = 30.0,
+                tilt_deg: float = 35.0, focal_sigma_um: float = 4.0, dir_sigma_um: float = 35.0,
+                step_um: float = 0.25) -> list[Shot]:
+    """Orthographic tracking shot along ``path_um`` (µm, start -> end): hold at the start, travel along the path with a
+    trapezoidal speed profile, then zoom out from ``half_h`` to ``end_half_h`` at the end.
+
+    The camera looks at the (Gaussian-smoothed) path point from ``tilt_deg`` off ``normal`` (the layer normal), tilted
+    sideways to the travel direction, with the smoothed travel direction (projected into the layer) pointing right on
+    screen. The normal's sign decides which side of the layer the camera is on.
+    """
+    from scipy.ndimage import gaussian_filter1d
+
+    q, arc = resample_path(path_um, step_um)
+    f = gaussian_filter1d(q, focal_sigma_um / step_um, axis=0, mode="nearest")
+    t = np.gradient(gaussian_filter1d(q, dir_sigma_um / step_um, axis=0, mode="nearest"), axis=0)
+    n = np.asarray(normal, float) / np.linalg.norm(normal)
+    t -= np.outer(t @ n, n)
+    t /= np.linalg.norm(t, axis=1, keepdims=True)
+    side = np.cross(n, t)
+    a = np.radians(tilt_deg)
+    d = np.cos(a) * n + np.sin(a) * side
+    up = np.cross(t, d)  # so that screen-right = cross(d, up) = t
+
+    def at(s_um, h):
+        i = int(np.clip(np.searchsorted(arc, s_um), 0, len(arc) - 1))
+        return Shot(tuple(f[i]), float(h), 0.0, tuple(d[i]), tuple(up[i]))
+
+    shots = [at(0.0, half_h)] * round(hold_s * fps)
+    nt = round(travel_s * fps)
+    shots += [at(ramp_angle((k + 1) / fps, travel_s, ramp_s, total_deg=arc[-1]), half_h) for k in range(nt)]
+    ne = round(end_s * fps)
+    shots += [at(arc[-1], float(np.exp(np.log(half_h) + smoothstep((k + 1) / ne) * np.log(end_half_h / half_h))))
+              for k in range(ne)]
+    return shots
+
+
 def set_camera(pl, shot: Shot, depth: float = 2000.0) -> None:
     """Point a PyVista plotter's orthographic camera at ``shot``."""
-    d = view_direction(shot.theta)
-    _, up = screen_axes(d)
+    if shot.direction is not None:
+        d = np.asarray(shot.direction, float) / np.linalg.norm(shot.direction)
+        _, up = screen_axes(d, shot.up)
+    else:
+        d = view_direction(shot.theta)
+        _, up = screen_axes(d)
     c = np.asarray(shot.focal, float)
     pl.enable_parallel_projection()
     pl.camera.focal_point = c

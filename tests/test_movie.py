@@ -61,3 +61,20 @@ def test_scale_bar_and_downsample():
     assert small.shape == (108, 192, 3) and np.all(small == 64)
     out, L = draw_scale_bar(np.full((1080, 1920, 3), 255, np.uint8), half_h_um=50)
     assert L == 20 and (out < 128).any()
+
+
+def test_flight_path_follows_path_and_ends_zoomed_out():
+    from mito_cell_vis.movie import flight_path
+
+    s = np.linspace(0, 1, 200)
+    path = np.stack([100 * s, 30 * np.sin(3 * s), np.zeros_like(s)], 1)  # a wiggle in the xy plane
+    shots = flight_path(path, normal=(0, 0, 1), fps=30, hold_s=1, travel_s=5, end_s=2, half_h=10, end_half_h=30)
+    assert len(shots) == 30 * 8
+    # start at the path start (within the 4 µm focal smoothing, which pulls the ends inwards)
+    assert np.allclose(shots[0].focal[0], 0, atol=2) and np.isclose(shots[0].half_h, 10)
+    assert np.isclose(shots[-1].half_h, 30) and shots[-1].focal[0] > 95
+    for sh in shots[::20]:
+        d, up = np.asarray(sh.direction), np.asarray(sh.up)
+        assert np.isclose(d @ up, 0, atol=1e-6) and np.isclose(np.degrees(np.arccos(d[2])), 35)
+    x = [sh.focal[0] for sh in shots]
+    assert np.all(np.diff(x) >= -1e-6)  # moves forward only

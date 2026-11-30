@@ -10,6 +10,7 @@ Subcommands (all positions are mag-1 voxels, x y z):
   movie      turntable about z at a close shot (first frame = oblique view), zoom out to the whole cell, hold, zoom
              back in (loops). Frames rendered in parallel worker processes, then H.264 two-pass.
              --test-frames i,j,... renders only those frames (plus the timing) for a check.
+  flight     tracking shot along the skeleton path from an end node (--tip-vox) to the soma, then zoom out at the soma
   still      one PNG: --shot whole | close (as the movie's close shot) | box (clip to a cube --centre-vox, --size-um)
   candidates prints mito-dense cubes away from the soma (for choosing a close-up)
 
@@ -154,6 +155,14 @@ def cmd_movie(a):
     shots = turntable_zoom_path(close, wide, fps=a.fps, rotate_s=a.rotate_s, zoom_s=a.zoom_s, hold_s=a.hold_s)
     print(f"scene {time.time() - t0:.0f} s; {scene['n_mitos']} mitos; close half-height {close.half_h:.1f} µm, "
           f"wide {wide.half_h:.1f} µm; {len(shots)} frames = {len(shots) / a.fps:.1f} s")
+    meta = dict(close=close.__dict__, wide=wide.__dict__, rotate_s=a.rotate_s, zoom_s=a.zoom_s, hold_s=a.hold_s)
+    render_movie(a, scene, shots, meta, t0)
+
+
+def render_movie(a, scene, shots, meta, t0):
+    """Render ``shots`` in parallel workers, then (unless --test-frames) poster + two-pass H.264."""
+    name = a.name
+    work = OUT / "work" / name
     frames = work / ("test_frames" if a.test_frames else "frames")
     if frames.exists():
         shutil.rmtree(frames)
@@ -172,8 +181,8 @@ def cmd_movie(a):
     print(f"rendered {len(idx)} frames with {nw} workers x {a.threads} threads in {dt:.0f} s")
     bars = sorted(set(lengths.values()))
     meta = dict(cell=a.cell, variant=a.variant, frames=len(shots), fps=a.fps, duration_s=len(shots) / a.fps,
-                close=close.__dict__, wide=wide.__dict__, rotate_s=a.rotate_s, zoom_s=a.zoom_s, hold_s=a.hold_s,
-                scale_bars_um=bars, scale_bar_corner=a.scale_bar_corner, n_mitos=scene["n_mitos"], render_s=round(dt), window=WIN, supersampling=SS)
+                **meta, scale_bars_um=bars, scale_bar_corner=a.scale_bar_corner, n_mitos=scene["n_mitos"],
+                render_s=round(dt), window=WIN, supersampling=SS)
     if a.test_frames:
         for i in idx:
             shutil.copy(frames / f"{i:05d}.png", paths.check_output_path(OUT / f"test_{name}_{i:05d}.png"))
@@ -191,6 +200,55 @@ def cmd_movie(a):
     (paths.check_output_path(work / "meta.json")).write_text(json.dumps(meta, indent=1))
     print(f"encoded {mp4} ({mp4.stat().st_size / 1e6:.1f} MB, {time.time() - t2:.0f} s); total {time.time() - t0:.0f} s")
     print(json.dumps(meta, indent=1))
+
+
+def skeleton_path_to_soma(cell: str, tip_vox) -> tuple[np.ndarray, np.ndarray, dict]:
+    """Skeleton path (µm, tip -> soma centre) from the leaf node nearest ``tip_vox`` to the node nearest the soma
+    centre (soma mask of the soma fill), shortest path along the tree edges. Also returns all node positions (µm)."""
+    from scipy.sparse import coo_matrix
+    from scipy.sparse.csgraph import dijkstra
+
+    from mito_cell_vis.skeletons import load_trees
+
+    (tree,) = load_trees(paths.ANNOTATIONS_DIR / f"{cell}.nml")
+    xyz = vox_to_um(tree.xyz)
+    index = {int(n): i for i, n in enumerate(tree.node_ids)}
+    e = np.array([(index[int(u)], index[int(v)]) for u, v in tree.edges])
+    w = np.linalg.norm(xyz[e[:, 0]] - xyz[e[:, 1]], axis=1)
+    n = len(xyz)
+    g = coo_matrix((np.r_[w, w], (np.r_[e[:, 0], e[:, 1]], np.r_[e[:, 1], e[:, 0]])), shape=(n, n)).tocsr()
+    z = np.load(REPO / "outputs" / cell / "soma_mask_nodeonly.npz")
+    soma = vox_to_um(z["offset"] + np.argwhere(z["soma"]).mean(0) * z["mag"])  # mask axes x y z, mag 4-4-2
+    s = int(np.argmin(np.linalg.norm(xyz - soma, axis=1)))
+    dist, pred = dijkstra(g, indices=s, return_predecessors=True)
+    tip = int(np.argmin(np.linalg.norm(xyz - vox_to_um(parse_vox(tip_vox)), axis=1)))
+    p = [tip]
+    while p[-1] != s:
+        p.append(int(pred[p[-1]]))
+    info = dict(tip_node=int(tree.node_ids[tip]), tip_vox=tree.xyz[tip].tolist(), soma_node=int(tree.node_ids[s]),
+                path_um=round(float(dist[tip]), 1), soma_centre_um=soma.round(2).tolist())
+    return np.vstack([xyz[p], soma]), xyz, info
+
+
+def cmd_flight(a):
+    from mito_cell_vis.movie import OBLIQUE, flight_path, plane_normal
+
+    t0 = time.time()
+    scene = build_scene(a.cell, a.variant, OUT / "work" / a.name)
+    path, nodes, info = skeleton_path_to_soma(a.cell, a.tip_vox)
+    soma = np.asarray(info["soma_centre_um"])
+    normal = plane_normal(nodes[np.linalg.norm(nodes - soma, axis=1) < a.plane_radius_um])
+    if normal @ OBLIQUE < 0:  # camera on the same side of the layer as in the oblique renders
+        normal = -normal
+    shots = flight_path(path, normal, fps=a.fps, hold_s=a.hold_s, travel_s=a.travel_s, end_s=a.end_s,
+                        half_h=a.half_h_um, end_half_h=a.end_half_h_um, tilt_deg=a.tilt_deg, dir_sigma_um=a.dir_sigma_um)
+    print(f"scene {time.time() - t0:.0f} s; path {info['path_um']} µm from node {info['tip_node']}; layer normal "
+          f"{normal.round(3)}; {len(shots)} frames = {len(shots) / a.fps:.1f} s; mean speed "
+          f"{info['path_um'] / a.travel_s:.1f} µm/s")
+    meta = dict(kind="flight", **info, normal=normal.round(4).tolist(), hold_s=a.hold_s, travel_s=a.travel_s,
+                end_s=a.end_s, half_h_um=a.half_h_um, end_half_h_um=a.end_half_h_um, tilt_deg=a.tilt_deg,
+                dir_sigma_um=a.dir_sigma_um)
+    render_movie(a, scene, shots, meta, t0)
 
 
 def cmd_still(a):
@@ -251,7 +309,7 @@ def cmd_candidates(a):
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest="cmd", required=True)
-    for nm in ("movie", "still", "candidates"):
+    for nm in ("movie", "flight", "still", "candidates"):
         p = sub.add_parser(nm)
         p.add_argument("cell")
         p.add_argument("--variant", choices=list(VARIANT_DIRS), default="ipl")
@@ -260,15 +318,28 @@ def main():
             p.add_argument("--close-centre-vox", help="x,y,z mag-1 voxels (default: centre of the mito-dense arbor)")
             p.add_argument("--close-half-h-um", type=float, help="half-height of the close shot (default: fit)")
             p.add_argument("--scale-bar-corner", choices=["left", "right"], default="left", help="lower left or right")
+    for nm in ("movie", "flight"):
+        m = sub.choices[nm]
+        m.add_argument("--fps", type=int, default=30)
+        m.add_argument("--kbps", type=int, default=2500, help="H.264 target bitrate (6.2 MB ≈ 20 s × 2500 kb/s)")
+        m.add_argument("--workers", type=int, default=16)
+        m.add_argument("--threads", type=int, default=8, help="llvmpipe threads per worker")
+        m.add_argument("--test-frames", help="comma-separated frame indices: render only these")
+    f = sub.choices["flight"]
+    f.add_argument("--tip-vox", required=True, help="x,y,z mag-1 voxels near the skeleton end node to start from")
+    f.add_argument("--hold-s", type=float, default=1.0)
+    f.add_argument("--travel-s", type=float, default=15.0)
+    f.add_argument("--end-s", type=float, default=4.0, help="zoom out at the soma")
+    f.add_argument("--half-h-um", type=float, default=10.0)
+    f.add_argument("--end-half-h-um", type=float, default=30.0)
+    f.add_argument("--tilt-deg", type=float, default=35.0, help="view angle from the layer normal")
+    f.add_argument("--dir-sigma-um", type=float, default=35.0,
+                   help="smoothing of the travel direction (screen rotation); larger = calmer")
+    f.add_argument("--plane-radius-um", type=float, default=200.0, help="nodes within this of the soma fit the layer")
     m = sub.choices["movie"]
-    m.add_argument("--fps", type=int, default=30)
     m.add_argument("--rotate-s", type=float, default=40 / 3)
     m.add_argument("--zoom-s", type=float, default=8 / 3)
     m.add_argument("--hold-s", type=float, default=4 / 3)
-    m.add_argument("--kbps", type=int, default=2500, help="H.264 target bitrate (6.2 MB ≈ 20 s × 2500 kb/s)")
-    m.add_argument("--workers", type=int, default=16)
-    m.add_argument("--threads", type=int, default=8, help="llvmpipe threads per worker")
-    m.add_argument("--test-frames", help="comma-separated frame indices: render only these")
     s = sub.choices["still"]
     s.add_argument("--shot", choices=["whole", "close", "box"], required=True)
     s.add_argument("--theta", type=float, default=0.0, help="turntable angle about z (deg) from the oblique view")
@@ -281,7 +352,7 @@ def main():
     c.add_argument("--size-um", type=float, default=30.0)
     c.add_argument("--min-soma-dist-um", type=float, default=20.0)
     a = ap.parse_args()
-    {"movie": cmd_movie, "still": cmd_still, "candidates": cmd_candidates}[a.cmd](a)
+    {"movie": cmd_movie, "flight": cmd_flight, "still": cmd_still, "candidates": cmd_candidates}[a.cmd](a)
 
 
 if __name__ == "__main__":

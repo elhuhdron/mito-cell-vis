@@ -248,6 +248,12 @@ User prompts below are quoted verbatim from the session transcripts in
   the same view without the clip has them joined to their branches. The new close-up is a different, less crowded
   spot (36 µm from the soma) framed without clipping.
 - Result: two 20 s 1080p movies (6.2 MB each) and three stills, `outputs/deck_media/` (Section 5).
+- An extra movie, not requested by the deck: "Can you pick one of the longer neurite segments for AC10061 and make a
+  move that flies along the segment from the end up to the soma? Again time should be 20 seconds or less." Claude
+  ranked the skeleton's tip-to-soma paths, took a flat 228 µm dendrite with ~200 mitos along it (the longest path
+  dives 120 µm in depth to the volume edge) and made a tracking shot along it: 20 s, field 20 µm high, ending in a
+  zoom out at the soma. It measured the camera's turning rate and smoothed the direction until the view turned at
+  most 18°/s.
 
 ### 4.9 Honest limits and mistakes (good for a "what to watch for" slide)
 
@@ -287,7 +293,7 @@ them into the deck repo rather than linking.
 | Whole-cell mesh (precomputed meshfile, decoded) | `outputs/GC5521/mito_all_layers/GC5521_whole_cell_meshfile.png` | `outputs/AC10061/mito_all_layers/AC10061_whole_cell_meshfile.png` |
 | Cell + mitos layers on EM (preview of the WebKnossos default view) | `outputs/GC5521/mito_all_layers/cell_mito_dataset_check.png` | — |
 | Soma mitos: before → after | `outputs/GC5521/mito/v1/GC5521_mitos_oblique.png` → `outputs/GC5521/mito/GC5521_mitos_oblique.png` | — |
-| **Deck media** (movies + stills, 1080p, white background, IPL mitos; captions in `outputs/deck_media/README.md`) | `outputs/deck_media/V1_GC5521_turntable_ipl.mp4` (+ `_poster.png`), `S1_GC5521_dendrites.png`, `S1_GC5521_whole.png` | `outputs/deck_media/V2_AC10061_turntable_ipl.mp4` (+ `_poster.png`), `S1_AC10061_whole.png` |
+| **Deck media** (movies + stills, 1080p, white background, IPL mitos; captions in `outputs/deck_media/README.md`) | `outputs/deck_media/V1_GC5521_turntable_ipl.mp4` (+ `_poster.png`), `S1_GC5521_dendrites.png`, `S1_GC5521_whole.png` | `outputs/deck_media/V2_AC10061_turntable_ipl.mp4` (+ `_poster.png`), `S1_AC10061_whole.png`; extra: `V3_AC10061_flight_ipl.mp4` (flight along a dendrite to the soma) |
 
 ### Interactive pages
 

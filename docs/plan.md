@@ -301,11 +301,19 @@ Pillow (dynamic, from the parallel scale), H.264 two-pass at 2.5 Mb/s. 16 worker
 |---|---|---|
 | `V1_GC5521_turntable_ipl.mp4` (+ `_poster.png`) | arbor (5th–95th percentile box of mito centres + 5 µm, framed for all angles, 94 µm high) → whole cell (209 µm) | 6.2 MB |
 | `V2_AC10061_turntable_ipl.mp4` (+ `_poster.png`) | primary dendrites at (20900, 30600, 3100), 44 µm high → whole cell (249 µm); scale bar lower right | 6.2 MB |
+| `V3_AC10061_flight_ipl.mp4` (+ `_poster.png`; extra, user 2026-11-30) | flight along the dendrite from end node 472556 (11806, 35205, 3024) to the soma, 228.5 µm, 20 s (1 s hold, 15 s travel, 4 s zoom out), field 20 µm high | 6.4 MB |
 | `S1_GC5521_dendrites.png` | arbor 36 µm from the soma, centre (32044, 34614, 2644), field 22 µm high, **not clipped**, 5 µm bar | 1.3 MB |
 | `S1_GC5521_whole.png`, `S1_AC10061_whole.png` | whole cell, oblique, 50 µm bar | 0.2 MB each |
 
 The U2 WebKnossos captures are the user's. Frame-to-frame differences show no popping from the unsorted translucent
 cell surface (no depth peeling). Frames kept in `outputs/deck_media/work/<name>/frames/` (0.5 GB) for re-encoding.
+**Flight** (`deck_media.py flight`, `movie.flight_path`): skeleton path from the leaf nearest `--tip-vox` to the node
+nearest the soma centre (shortest path along the NML edges, scipy dijkstra), resampled at 0.25 µm. Orthographic
+tracking shot: focal point = path smoothed with σ = 4 µm; view 35° off the layer normal (PCA of the skeleton nodes
+within 200 µm of the soma; ≈ z for AC10061), screen-right = travel direction projected into the layer and smoothed
+with σ = 35 µm (σ = 15 µm turned the view at up to 50°/s; 35 µm keeps it ≤ 18°/s). Chosen path: of AC10061's long
+tip-to-soma paths, 228 µm, flat (16 µm change in depth) and with the most mitos within 1.5 µm (~200); the longest
+paths (545 µm) belong to the process that dives ~120 µm in depth to the volume edge.
 Clipping a close-up to a cube (first `S1_GC5521_dendrites`, 25 µm cube at (31718, 33572, 2638)) leaves floating pieces
 where branches leave and re-enter the cube; the user disliked them, so close-ups are framed without clipping
 (`--size-um 0 --half-h-um`). Superseded files in `outputs/deck_media/previous/`.
@@ -344,7 +352,7 @@ One row per approach. Record the packages and versions used.
 | 2026-11-27 | Mitos + see-through cell: scikit-image 0.26.0 marching cubes of Gaussian-smoothed masks (mag 1), VTK quadric decimation 80 %; PyVista 0.49.3 / vtk-osmesa 9.3.1, cell opacity 0.22 | GC5521, 2,761 mitos (4.2 M faces), full cell and dendrite close-up | **Depth peeling with vtk-osmesa drops translucent geometry entirely** (0 pixels): render without it (opaque first, VTK default ordering). Renders ~30 s. | `outputs/GC5521/mito/GC5521_mitos_*.png` (`src/scripts/mito_meshes.py`) |
 | 2026-11-27 | WebKnossos dataset with cell + mitos together (`cell_mito_dataset.py`; webknossos 4.3.3, zarr3): uint8 color masks with `defaultViewConfiguration` tints next to segmentation layers, since WebKnossos shows one segmentation layer at a time | GC5521, AC10061 (all-layer mitos) | Written and checked numerically and on a matplotlib preview slice; user: whole-cell ad-hoc mesh in a few minutes, "all good". | `/data/outputs/2026-11-27-mcv-mito-<cell>-all-layers/<cell>_cell_mito(_view)`, `outputs/GC5521/mito_all_layers/cell_mito_dataset_check.png` |
 | 2026-11-27 | HTML viewer with mitos (`cell_web_viewer.py --mitos`), mitos decimated further (85 %) | GC5521: cell 0.50 M + mitos 0.63 M faces | 9.4 MB page; cell solid / see-through / hidden, mitos toggle, click → mito id (layer `mito_GC5521`), volume, position. JS syntax checked with node; not opened in a browser by Claude. | `outputs/GC5521/GC5521_cell_mitos.html` |
-| 2026-11-30 | Movies for the deck (30 s, then 20 s on request): PyVista 0.49.3 / vtk-osmesa 9.3.1 frames (orthographic, 2× supersampled, numpy box filter), Pillow 13.0.0 scale bar, ffmpeg 9.0.2 (imageio-ffmpeg 0.8.1) libx264 two-pass | GC5521, AC10061 (IPL mitos): turntable + zoom out/in, 30 s, 1080p; 3 stills | ~1 s per 4K frame per worker; a movie in < 1 min with 16 workers; 20 s at 2.5 Mb/s = 6.2 MB, compression artefacts not visible on decoded frames. AC10061 mitos are thin and show as streaks even at a 44 µm field. A close-up clipped to a cube shows floating crop pieces; unclipped orthographic close-ups at the arbor periphery do not. | `outputs/deck_media/` (`src/scripts/deck_media.py`) |
+| 2026-11-30 | Movies for the deck (30 s, then 20 s on request; plus a flight along an AC10061 dendrite): PyVista 0.49.3 / vtk-osmesa 9.3.1 frames (orthographic, 2× supersampled, numpy box filter), Pillow 13.0.0 scale bar, ffmpeg 9.0.2 (imageio-ffmpeg 0.8.1) libx264 two-pass | GC5521, AC10061 (IPL mitos): turntable + zoom out/in, 30 s, 1080p; 3 stills | ~1 s per 4K frame per worker; a movie in < 1 min with 16 workers; 20 s at 2.5 Mb/s = 6.2 MB, compression artefacts not visible on decoded frames. AC10061 mitos are thin and show as streaks even at a 44 µm field. A close-up clipped to a cube shows floating crop pieces; unclipped orthographic close-ups at the arbor periphery do not. | `outputs/deck_media/` (`src/scripts/deck_media.py`) |
 
 ## 6. Open questions
 
