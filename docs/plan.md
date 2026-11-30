@@ -332,6 +332,12 @@ but uniform on-screen motion: in V3, 97 % of the content moves together at a med
 lines on white. V4 moves 21 px/frame but radially, slowly where the viewer looks; V1 6 px/frame. Fix **V3b**: 60 fps
 + field 26 µm → 10 px/frame at the same 2.5 Mb/s (6.4 MB, PSNR 43.6 dB; 1080p60 needs H.264 level 4.2). Motion blur
 (mean of frame pairs) gained only 0.9 dB at equal size, not used. Guideline for orthographic pans: ≲ 10 px/frame.
+**Playback (2026-11-30):** V3b showed irregular jumps (every 0.5–2 s) in Ubuntu's "Videos" (Totem/GStreamer) but
+played smoothly in Windows Media Player. The file was checked: 1200 frames at even 1/60 s timestamps, keyframes every
+4.2 s, decoded frames match the rendered frames 1:1 (PSNR 41–51 dB, no quality pulses), and on-screen motion
+10.1 ± 0.6 px/frame with no spikes. So the jumps are dropped frames in that player (likely software decoding of
+1080p60), not the file. Before the talk, test 60 fps movies in PowerPoint on the presentation laptop with the projector
+attached (60 Hz; a 50 Hz or mirrored display can judder); fall back to the 30 fps V3 if needed.
 Clipping a close-up to a cube (first `S1_GC5521_dendrites`, 25 µm cube at (31718, 33572, 2638)) leaves floating pieces
 where branches leave and re-enter the cube; the user disliked them, so close-ups are framed without clipping
 (`--size-um 0 --half-h-um`). Superseded files in `outputs/deck_media/previous/`.
